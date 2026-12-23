@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Pizza</title></head>
+<body>
+<form id="order">
+<fieldset><legend>Size</legend><label><input type="radio" name="size" value="8"> Small</label><label><input type="radio" name="size" value="10" checked> Medium</label><label><input type="radio" name="size" value="12"> Large</label></fieldset>
+<fieldset><legend>Toppings</legend><label><input type="checkbox" class="topping" value="1.5"> Mushrooms</label><label><input type="checkbox" class="topping" value="2"> Olives</label><label><input type="checkbox" class="topping" value="2.25"> Extra cheese</label></fieldset>
+<label>Quantity <select id="qty"><option>1</option><option>2</option><option>3</option></select></label>
+</form>
+<h2>Total: $<span id="total">10.00</span></h2><p id="note"></p>
+<script>
+const form = document.getElementById('order');
+function calculateTotal() {
+  const size = parseFloat(document.querySelector('input[name="size"]:checked').value);
+  let toppings = 0, count = 0;
+  document.querySelectorAll('.topping').forEach(cb => { if (cb.checked) { toppings += parseFloat(cb.value); count++; } });
+  const qty = parseInt(document.getElementById('qty').value);
+  let total = (size + toppings) * qty;
+  if (total > 30) total *= 0.9;
+  document.getElementById('total').textContent = total.toFixed(2);
+  document.getElementById('note').textContent = total > 27 ? '10% discount!' : `${count} topping${count === 1 ? '' : 's'}`;
+}
+form.addEventListener('change', calculateTotal);
+calculateTotal();
+</script></body></html>

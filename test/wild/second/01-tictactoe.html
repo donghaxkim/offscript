@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Tic tac toe</title>
+<style>.board{display:grid;grid-template-columns:repeat(3,80px);gap:4px}.cell{height:80px;font-size:2rem}.cell.win{background:#cfc}</style></head>
+<body>
+<h1>Tic Tac Toe</h1>
+<div class="board" id="board"></div>
+<p id="status"></p>
+<button id="reset">Restart</button>
+<script>
+const board = document.getElementById('board');
+const statusText = document.getElementById('status');
+const winPatterns = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+let cells = ['', '', '', '', '', '', '', '', ''];
+let currentPlayer = 'X';
+let running = true;
+
+for (let i = 0; i < 9; i++) {
+  const button = document.createElement('button');
+  button.classList.add('cell');
+  button.setAttribute('data-index', i);
+  board.appendChild(button);
+}
+const cellEls = document.querySelectorAll('.cell');
+
+function checkWinner() {
+  for (const [a, b, c] of winPatterns) {
+    if (cells[a] && cells[a] === cells[b] && cells[a] === cells[c]) {
+      [a, b, c].forEach(i => cellEls[i].classList.add('win'));
+      return cells[a];
+    }
+  }
+  return cells.includes('') ? null : 'draw';
+}
+function cellClicked() {
+  const index = this.getAttribute('data-index');
+  if (cells[index] !== '' || !running) return;
+  cells[index] = currentPlayer;
+  this.textContent = currentPlayer;
+  const result = checkWinner();
+  if (result === 'draw') { statusText.textContent = "It's a draw!"; running = false; }
+  else if (result) { statusText.textContent = `${result} wins!`; running = false; }
+  else { currentPlayer = currentPlayer === 'X' ? 'O' : 'X'; statusText.textContent = `${currentPlayer}'s turn`; }
+}
+cellEls.forEach(cell => cell.addEventListener('click', cellClicked));
+document.getElementById('reset').addEventListener('click', () => {
+  cells = ['', '', '', '', '', '', '', '', ''];
+  currentPlayer = 'X';
+  running = true;
+  statusText.textContent = `${currentPlayer}'s turn`;
+  cellEls.forEach(cell => { cell.textContent = ''; cell.classList.remove('win'); });
+});
+statusText.textContent = `${currentPlayer}'s turn`;
+</script></body></html>

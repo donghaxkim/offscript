@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Habit tracker</title>
+<style>.day{width:40px;height:40px}.day.checked{background:mediumseagreen;color:white}</style></head>
+<body>
+<div id="habits"></div><p id="total"></p>
+<script>
+const habits = ['Read', 'Run', 'Sleep early'];
+const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+const state = habits.map(() => days.map(() => false));
+const root = document.getElementById('habits');
+habits.forEach((habit, h) => {
+  const row = document.createElement('div');
+  row.className = 'habit';
+  const title = document.createElement('strong');
+  title.textContent = habit;
+  row.appendChild(title);
+  days.forEach((day, d) => {
+    const btn = document.createElement('button');
+    btn.className = 'day';
+    btn.textContent = day;
+    btn.addEventListener('click', () => {
+      state[h][d] = !state[h][d];
+      btn.classList.toggle('checked', state[h][d]);
+      updateTotals();
+    });
+    row.appendChild(btn);
+  });
+  const percent = document.createElement('span');
+  percent.className = 'percent';
+  row.appendChild(percent);
+  root.appendChild(row);
+});
+function updateTotals() {
+  const percents = document.querySelectorAll('.percent');
+  state.forEach((row, h) => {
+    const done = row.filter(Boolean).length;
+    percents[h].textContent = ` ${Math.round((done / days.length) * 100)}%`;
+  });
+  const all = state.flat().filter(x => x).length;
+  document.getElementById('total').textContent = `${all} of ${habits.length * days.length} done`;
+}
+updateTotals();
+</script></body></html>

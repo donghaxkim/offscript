@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Higher or lower</title></head>
+<body>
+<h1>Higher or lower?</h1><div id="card" style="font-size:60px">?</div>
+<button id="higher">Higher</button><button id="lower">Lower</button>
+<p>Streak: <b id="streak">0</b> Best: <b id="best">0</b></p><p id="msg"></p>
+<script>
+const suits = ['♠', '♥', '♦', '♣'];
+const names = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
+const el = id => document.getElementById(id);
+let streak = 0, best = 0, card = draw();
+function draw() { return { value: Math.floor(Math.random() * 13) + 1, suit: suits[Math.floor(Math.random() * 4)] }; }
+function show() {
+  el('card').textContent = (names[card.value] || card.value) + card.suit;
+  el('card').style.color = card.suit === '♥' || card.suit === '♦' ? 'red' : 'black';
+  el('streak').textContent = streak;
+  el('best').textContent = best;
+}
+function guess(higher) {
+  const next = draw();
+  const right = higher ? next.value >= card.value : next.value <= card.value;
+  streak = right ? streak + 1 : 0;
+  if (streak > best) best = streak;
+  el('msg').textContent = right ? 'Correct!' : 'Wrong, start again.';
+  card = next;
+  show();
+}
+el('higher').onclick = () => guess(true);
+el('lower').onclick = () => guess(false);
+show();
+</script></body></html>

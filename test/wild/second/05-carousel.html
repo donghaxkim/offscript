@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Carousel</title>
+<style>.slide{display:none;height:120px}.slide.active{display:block}.dot.active{background:black}</style></head>
+<body>
+<div class="carousel">
+<div class="slide active" style="background:tomato">One</div><div class="slide" style="background:gold">Two</div><div class="slide" style="background:skyblue">Three</div>
+<button class="prev">‹</button><button class="next">›</button>
+<div class="dots"><button class="dot active"></button><button class="dot"></button><button class="dot"></button></div></div>
+<script>
+const slides = document.querySelectorAll('.slide');
+const dots = document.querySelectorAll('.dot');
+let current = 0;
+function goTo(index) {
+  slides[current].classList.remove('active');
+  dots[current].classList.remove('active');
+  current = (index + slides.length) % slides.length;
+  slides[current].classList.add('active');
+  dots[current].classList.add('active');
+}
+document.querySelector('.next').addEventListener('click', () => goTo(current + 1));
+document.querySelector('.prev').addEventListener('click', () => goTo(current - 1));
+dots.forEach((dot, i) => dot.addEventListener('click', () => goTo(i)));
+setInterval(() => goTo(current + 1), 4000);
+</script></body></html>

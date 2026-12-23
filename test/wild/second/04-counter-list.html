@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Scoreboard</title></head>
+<body>
+<div id="teams"></div><button id="reset">Reset</button><p id="leader"></p>
+<script>
+const teams = [{ name: 'Red', score: 0 }, { name: 'Blue', score: 0 }, { name: 'Green', score: 0 }];
+const container = document.getElementById('teams');
+teams.forEach((team, index) => {
+  const row = document.createElement('div');
+  row.innerHTML = `<h2>${team.name}</h2><span id="score-${index}">0</span>
+    <button onclick="changeScore(${index}, 1)">+1</button><button onclick="changeScore(${index}, -1)">-1</button>`;
+  container.appendChild(row);
+});
+function changeScore(index, delta) {
+  teams[index].score = Math.max(0, teams[index].score + delta);
+  update();
+}
+function update() {
+  teams.forEach((team, i) => { document.getElementById(`score-${i}`).textContent = team.score; });
+  const best = Math.max(...teams.map(t => t.score));
+  const leaders = teams.filter(t => t.score === best);
+  document.getElementById('leader').textContent = leaders.length === 1 ? `${leaders[0].name} leads` : 'Tie!';
+}
+document.getElementById('reset').addEventListener('click', () => { teams.forEach(t => t.score = 0); update(); });
+update();
+</script></body></html>

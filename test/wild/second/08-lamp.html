@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Lamp</title></head>
+<body>
+<div id="lamp" style="width:80px;height:80px;border-radius:50%;background-color:gray"></div>
+<button id="btn">Turn on</button>
+<script>
+const btn = document.getElementById('btn');
+const lamp = document.getElementById('lamp');
+btn.addEventListener('click', function () {
+  if (btn.innerText === 'Turn on') {
+    lamp.style.backgroundColor = 'yellow';
+    lamp.style.boxShadow = '0 0 40px yellow';
+    btn.innerText = 'Turn off';
+  } else {
+    lamp.style.backgroundColor = 'gray';
+    lamp.style.boxShadow = 'none';
+    btn.innerText = 'Turn on';
+  }
+});
+</script></body></html>

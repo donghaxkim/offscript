@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Colour match</title></head>
+<body>
+<h2 id="target"></h2><div id="choices"></div><p>Score: <span id="score">0</span> | Time: <span id="time">30</span></p><button id="start">Start</button>
+<script>
+const COLOURS = ['red', 'green', 'blue', 'orange'];
+let score = 0, timeLeft = 30, timer = null, target = '';
+const targetEl = document.getElementById('target'), startBtn = document.getElementById('start');
+COLOURS.forEach(colour => {
+  const b = document.createElement('button');
+  b.style.backgroundColor = colour;
+  b.textContent = colour;
+  b.disabled = true;
+  b.addEventListener('click', () => {
+    if (colour === target) score++; else score = Math.max(0, score - 1);
+    document.getElementById('score').textContent = score;
+    nextRound();
+  });
+  document.getElementById('choices').appendChild(b);
+});
+function nextRound() {
+  target = COLOURS[Math.floor(Math.random() * COLOURS.length)];
+  targetEl.textContent = target.toUpperCase();
+}
+function endGame() {
+  clearInterval(timer);
+  document.querySelectorAll('#choices button').forEach(b => b.disabled = true);
+  startBtn.disabled = false;
+  targetEl.textContent = `Final score: ${score}`;
+}
+startBtn.addEventListener('click', () => {
+  score = 0; timeLeft = 30;
+  document.getElementById('score').textContent = score;
+  document.getElementById('time').textContent = timeLeft;
+  document.querySelectorAll('#choices button').forEach(b => b.disabled = false);
+  startBtn.disabled = true;
+  nextRound();
+  timer = setInterval(() => {
+    timeLeft--;
+    document.getElementById('time').textContent = timeLeft;
+    if (timeLeft <= 0) endGame();
+  }, 1000);
+});
+</script></body></html>
