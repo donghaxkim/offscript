@@ -75,3 +75,41 @@ setInterval(tick, 1000);
   // Only `seconds` can be large, so only that one is stored in two halves.
   assert.equal(new Set(html.match(/--s\d+h(?=:)/g)).size, 1);
 });
+
+test('a warning, with its line, when a number can get too large to show', () => {
+  const warnings = (script, body = '<button id="b">b</button><button id="c">c</button>') => compile(`<!DOCTYPE html>\n${body}<p id="o"></p>\n<script>\nconst $ = id => document.getElementById(id), show = x => { $('o').textContent = x; };\n${script}\n</script>`).report.warnings;
+  const large = {
+    'n *= 7': `let n = 1;\n$('b').onclick = () => {\nn *= 7; show(n); };`,
+    'two factors': `let n = 1; $('c').onclick = () => { n = 1; show(n); };\n$('b').onclick = () => {\nn *= 3; show(n); };`,
+    'one click is enough': `let m = 1000000;\n$('b').onclick = () => {\nm = m * m; show(m); };`,
+    'a square': `let n = 1;\n$('b').onclick = () => {\nn = n * n + 3; show(n); };`,
+    'ten per cent': `let n = 100;\n$('b').onclick = () => {\nn = Math.floor(n * 1.1); show(n); };`,
+    'doubling that starts late': `let n = 0;\n$('b').onclick = () => {\nn = n > 200 ? n * 2 : n + 1; show(n); };`,
+    'Fibonacci': `let x = 1, y = 1;\n$('b').onclick = () => {\n[x, y] = [y, x + y]; show(x); };`,
+    'large steps': `let n = 0;\n$('b').onclick = () => {\nn += 1000000; show(n); };`,
+    'a large constant': `let n = 0;\n$('b').onclick = () => {\nn = Math.max(3000000000, n) + 1; show(n); };`,
+    'negative': `let n = -1;\n$('b').onclick = () => {\nn *= 7; show(n); };`,
+    'large on the way': `let a = 1, b = 1; $('c').onclick = () => { b = Math.min(b * 9, 90000000); show(b); };\n$('b').onclick = () => {\na = Math.min(a * 9, 900000000); const p = a * b; show(p % 1000 + p % 7); };`,
+    'only shown': `let n = 0;\n$('b').onclick = () => { n++;\nshow('= ' + n * 90000000); };`,
+    'a product': `let n = 0, k = 0; $('c').onclick = () => { k += 1000; show(k); };\n$('b').onclick = () => { n += 1000;\nshow(n * k); };`,
+  };
+  for (const [name, script] of Object.entries(large)) {
+    const w = warnings(script);
+    assert.equal(w.length, 1, `${name}: ${JSON.stringify(w)}`);
+    assert.match(w[0].message, /can pass [\d,]+/, name);
+    assert.equal(w[0].line, ['only shown', 'a product', 'large on the way'].includes(name) ? 4 : 7, name);     // no variable to blame: where it is shown
+    assert.ok(w[0].hint.length > 20 && w[0].column > 0, name);
+  }
+  const fine = {
+    'counting': `let n = 0; $('b').onclick = () => { n++; show(n); }; $('c').onclick = () => { n -= 5; show(n); };`,
+    'points': `let n = 0, level = 1; $('b').onclick = () => { n += 100 * level; show(n); }; $('c').onclick = () => { level = Math.min(9, level + 1); };`,
+    'a sum of 1, 2, 3, ...': `let n = 0, sum = 0; $('b').onclick = () => { n++; sum += n; show(sum); };`,
+    'a product of two counters': `let n = 0, k = 0; $('b').onclick = () => { n++; show(n * k); }; $('c').onclick = () => { k++; show(n * k); };`,
+    'the advice': `let n = 1; $('b').onclick = () => { n = Math.min(n * 7, 2000000000); show(n); };`,
+    'digits with a limit': `let n = 0; $('b').onclick = () => { if (n < 10000000) n = n * 10 + 7; show(n); };`,
+    'a generator': `let s = 1; $('b').onclick = () => { s = (s * 48271) % 2147483647; show(s % 6 + 1); };`,
+    'a large product that is only compared': `let a = 1, b = 1; $('b').onclick = () => { const p = a * b; if (p > 99999999) { a = 1; b = 7; } else { a = p; b = b % 9 + 2; } show(a); };`,
+    'doubling, but never shown larger': `let n = 1; $('b').onclick = () => { n = n * 2 % 1000; show(n); };`,
+  };
+  for (const [name, script] of Object.entries(fine)) assert.deepEqual(warnings(script), [], name);
+});

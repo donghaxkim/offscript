@@ -12,11 +12,13 @@
 
 import { evaluate, isConst } from './graph.js';
 import { analyse, reachable } from './ranges.js';
+import { growsPast } from './growth.js';
 import { runtime, element, textOf } from './runtime.js';
 import { CompileError } from './errors.js';
 
 const SMALL = 99999, BASE = 1000000;
 const REFUSE = 8000, WARN = 1500;           // helper variables; a split number counts as two
+const SHOWN = 2e9, REMEMBERED = 1e12;       // numbers that are exact on the page, and in memory
 const REMEMBER = 3000;                      // state variables: the most that was ever tested
 const LONG = 1200, DEEP = 14;               // an inline whole-number expression bigger than this gets a variable
 const FRACTION_LONG = 20000, FRACTION_DEEP = 60, TEXT_LONG = 200000;
@@ -404,6 +406,67 @@ const DISABLED = 'color:light-dark(rgba(16,16,16,.3),rgba(255,255,255,.3));backg
 const DISABLED_CONTROL = 'opacity:.5;pointer-events:none;interactivity:inert';
 
 /**
+ * Numbers that may get too large. Counters stop at 2,147,483,647, and two halves hold 10^12. A number that only counts
+ * can pass any limit in theory; those are left out, or every counter would give a warning.
+ */
+function largeNumbers(model, e, slots) {
+  const shown = new Map(), targets = [], owners = new Map();
+  for (const slot of slots) {
+    const texts = slot.text ? [slot.text] : [];
+    for (const t of texts) {
+      if (t.t === 'num' && !shown.has(t.node)) shown.set(t.node, slot);
+      texts.push(...(t.parts ?? []), ...(t.arms ?? []).map(a => a[1]), ...(t.rest ? [t.rest] : []));
+    }
+  }
+  for (const n of shown.keys()) targets.push([n, SHOWN]);
+  for (const s of model.state) {
+    const n = model.next[s.id];
+    if (s.id !== model.seed && !isConst(n)) { targets.push([n, REMEMBERED]); owners.set(n, s); }
+  }
+  // What is worked out on the way, and stored in between. That matters when the calculation goes on, as in `a * b % m`.
+  // Comparing is safe: a few wrong digits at the end do not make 10^13 smaller than a limit.
+  const goesOn = new Set();
+  for (const n of e.nodes.toReversed()) {
+    if (['+', '-', '*', '/', 'rem'].includes(n.op)) n.args.forEach(x => goesOn.add(x));
+    else if (goesOn.has(n) && !['lt', 'le', 'eq', 'not'].includes(n.op)) n.args.forEach(x => goesOn.add(x));
+  }
+  for (const [n, out] of e.done) if (out.stored && goesOn.has(n) && !shown.has(n) && !owners.has(n)) targets.push([n, REMEMBERED]);
+  const large = growsPast(model, e.ranges, targets), out = new Map();
+  const add = (at, message, hint) => { const { line, column } = at ?? { line: 0, column: 0 }; if (!out.has(line)) out.set(line, { message, line, column, hint }); };
+  const hint = 'Keep it below that, for example with Math.min(n, 2000000000), or show it in larger units, such as thousands.';
+  // After `n *= 7; el.textContent = n;` the text on the page is a state of its own. Then the variable is the one to talk about.
+  const isVariable = s => !/ \(|^#|^</.test(s.name);
+  /** What one event puts into a state: the graph has `ev == 2 ? ... : ev == 1 ? ... : unchanged`. */
+  const written = (s, ev) => {
+    for (let n = model.next[s.id]; ; n = n.args[2]) {
+      const [c, x] = n.args;
+      if (n.op !== 'sel' || c.op !== 'eq' || !c.args.some(a => a.op === 'input' && a.value === 'ev')) return n;
+      if (c.args.some(a => isConst(a) && a.value === ev)) return x;
+    }
+  };
+  const twin = (s, ev) => (isVariable(s) ? s : model.state.find(x => isVariable(x) && written(x, ev) === written(s, ev) && !isConst(written(s, ev))));
+  const place = (s, ev) => s?.places?.[ev] ?? s?.at;
+  const told = new Set();
+  for (const [n, ev] of large) if (shown.has(n)) {
+    const state = n.op === 'state' ? twin(model.state[n.value], ev) : null;
+    if (state) told.add(state.id);
+    const own = n.op === 'state' ? model.state[n.value] : null;
+    add(place(state ?? own, ev) ?? shown.get(n).at, `${state ? `\`${state.name}\`` : 'The number shown here'} can pass 2,000,000,000. The page cannot show such a number: it stops at 2,147,483,647.`, hint);
+  }
+  for (const [n, ev] of large) {
+    const s = owners.get(n);
+    if (s && isVariable(s) && !told.has(s.id)) add(place(s, ev), `\`${s.name}\` can pass 1,000,000,000,000. The page does not remember such a number exactly.`, hint);
+  }
+  // Without a place of its own, such a value is reported where the first variable that uses it is set.
+  if (!out.size) for (const [n, ev] of large) {
+    const uses = root => { const seen = new Set(), stack = [root]; while (stack.length) { const x = stack.pop(); if (x === n) return true; if (x && !seen.has(x)) { seen.add(x); stack.push(...x.args); } } return false; };
+    const s = model.state.find(s => uses(model.next[s.id]));
+    add(place(s, ev), 'A number that is worked out here can pass 1,000,000,000,000, and is then no longer exact.', 'Keep the numbers smaller, for example with Math.min(n, 1000000) before multiplying.');
+  }
+  return [...out.values()];
+}
+
+/**
  * @param model AppModel, see docs/CONTRACT.md
  * @param options.fallback add the notice for browsers where the memory does not work
  * @param options.prefix   put before every variable name, for pages that already use names such as --s1
@@ -484,6 +547,8 @@ export function emit(model, { fallback = true, prefix = '', key = 'data-k', trac
       if (isConst(node)) { if (node.value) layered.push(rule); } else layered.push(`@container ${e.cond(node).text}{${rule}}`);
     }
   }
+
+  model.warnings.push(...largeNumbers(model, e, slots));
 
   const temporaries = e.temporaries.length;
   if (temporaries > REFUSE) throw new CompileError(`This app needs ${temporaries} intermediate values. The limit is ${REFUSE}, because browsers crash not far above it.`, {

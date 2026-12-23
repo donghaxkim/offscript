@@ -17,8 +17,8 @@ const DEEP = 6;                             // conditions held in mind at once
 const EXACT_ROUNDS = 3, FINE_ROUNDS = 6, MAX_ROUNDS = 20, LAST_ROUND = 200, POLISH_ROUNDS = 2;
 const SAFE = 1e12;                          // above this, whole-number reasoning about division is not trusted
 
-const range = (min, max, isInt) => ({ min, max, isInt });
-const hull = (a, b) => !a ? b : !b ? a
+export const range = (min, max, isInt) => ({ min, max, isInt });
+export const hull = (a, b) => !a ? b : !b ? a
   : range(Math.min(a.min, b.min), Math.max(a.max, b.max), a.isInt && b.isInt);
 const same = (a, b) => a.min === b.min && a.max === b.max && a.isInt === b.isInt;
 const truth = v => range(v, v, true);
@@ -403,7 +403,7 @@ class Analysis {
   }
 }
 
-function meet(a, b) {
+export function meet(a, b) {
   if (!a || !b) return NEVER;
   const min = Math.max(a.min, b.min), max = Math.min(a.max, b.max);
   return min > max ? NEVER : range(min, max, a.isInt || b.isInt);
