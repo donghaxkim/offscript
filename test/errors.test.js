@@ -153,7 +153,7 @@ for (const [name, [code, place, message, hint, before = '']] of Object.entries(I
 }
 
 const AT_LOAD = {
-  'a click on something that is not a button': ["$('out').onclick = () => {};", "$('out').onclick", /Clicks on <p>/, /<button>/],
+  'a click on the whole page': ["document.body.onclick = () => { $('out').textContent = 'x'; };", "document.body.onclick", /next to its buttons|click on the <body>/, /button|inside/],
   'typing': ["$('text').addEventListener('input', () => {});", "$('text').addEventListener", /Changes of <input>/, /<select>/],
   'keyboard': ["document.addEventListener('keydown', () => {});", 'document.addEventListener', /keydown/, /buttons/],
   'a click on a checkbox': ["$('check').onclick = () => {};", "$('check').onclick", /checkboxes/, /'change'/],
@@ -179,7 +179,7 @@ const IN_THE_HTML = {
   'javascript: links': ['<a\n href="javascript:go()">x</a>', 'href', /javascript:/, /<button/],
   'other events in attributes': ['<p>\n<input oninput="go()">', 'oninput', /<input>/, /<select>/],
   'a reset button for a control the program listens to': ['<form>\n<input type="checkbox" id="k"><button type="reset">x</button></form><script>document.getElementById("k").onchange = () => {};</script>', '<button', /tells the program nothing/, /reloading/],
-  'onclick on a <div>': ['<div onclick="go()">x</div>', 'onclick', /<div>/, /<button>/],
+  'onclick on a picture': ['<img onclick="go()">', 'onclick', /<img>/, /<div>/],
   'a button that submits a form': ['<form>\n<button onclick="go()">x</button></form><script>function go() {}</script>', '<button', /submits/, /type="button"/],
   'a button that already opens a popover': ['<button popovertarget="x" onclick="go()">x</button>', '<button', /popovertarget/, /two buttons/],
   'errors inside an attribute': ['<p></p>\n<button title="a &gt; b" onclick="go(&quot;é&quot;, nope)">x</button><script>function go() {}</script>', 'nope', /`nope` is not declared/, /spelling/],

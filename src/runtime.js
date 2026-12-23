@@ -46,7 +46,7 @@ export function runtime(model, { v, fallback, isBig, isWhole, halves, key }) {
   const boot = model.sources.find(s => s.kind === 'boot') ?? (fallback ? { kind: 'boot', ev: 0, args: [] } : null);
   const sources = [...(boot ? [boot] : []), ...model.sources.filter(s => s.kind !== 'boot')];
   if (sources.length >= NONE) throw new CompileError(`This page has ${sources.length} listeners. The limit is ${NONE - 1}.`);
-  const signals = [], byKey = new Map(), buttonAttrs = new Map();
+  const signals = [], byKey = new Map(), buttonAttrs = new Map(), covers = new Map();
   /** The thing that changes when an event happens. Listeners on the same element share it. */
   const signal = (key, make) => {
     if (!byKey.has(key)) { const s = { listeners: 0, ...make(signals.length + 1) }; byKey.set(key, s); signals.push(s); }
@@ -57,6 +57,12 @@ export function runtime(model, { v, fallback, isBig, isWhole, halves, key }) {
   const waiting = sources.map((source, i) => {
     if (source.kind === 'click') {
       const s = signal(`click ${source.el}`, n => ({ name: use(`p${n}`), kind: 'click', id: `offscript-p${n}` }));
+      if (source.cover) {
+        // Not a button. A label is laid over the element, and pressing it presses a hidden button of ours. A label takes no
+        // focus, as the element in the original, so Enter and Space afterwards do nothing.
+        covers.set(source.el, { id: `offscript-b${s.id.slice(11)}`, target: s.id });
+        return { source, signal: s, i: i + 1 };
+      }
       // No type="button": the front end only accepts buttons in a form that have it already, and page CSS may look at it.
       buttonAttrs.set(source.el, `popovertarget="${s.id}"`);
       return { source, signal: s, i: i + 1 };
@@ -136,6 +142,7 @@ export function runtime(model, { v, fallback, isBig, isWhole, halves, key }) {
   // ---- markup. The layer comes first and its !important wins, so "reduce motion" resets cannot stop the memory.
   const tags = ['o-k', ...phases.tags, 'o-a'];
   const switches = signals.filter(s => s.kind === 'click').map(s => `<o-p popover="manual" id="${s.id}"></o-p>`).join('');
+  const hidden = [...covers.values()].map(c => `<button type="button" id="${c.id}" popovertarget="${c.target}"></button>`).join('');
   const notice = fallback ? `<o-n>${NOTICE}</o-n>` : '';
   const wrapper = fallback ? 'o-b' : 'o-a';
   // A rule such as `* { color: gray }` also finds our elements. Text must look as if they were not there.
@@ -146,7 +153,7 @@ export function runtime(model, { v, fallback, isBig, isWhole, halves, key }) {
 ${all.join()}{display:contents!important}
 ${all.flatMap(t => (t === 'o-t' ? [`${t}::before`] : [`${t}::before`, `${t}::after`])).join()}${fallback ? ',o-n::before,o-n::after' : ''}{content:none!important}
 [${key}~=offscript]{display:none!important}
-o-p{display:none!important}
+${covers.size ? coverRules([...covers.keys()], key) : ''}o-p{display:none!important}
 o-k{animation:${animations.join() || 'none'}!important}
 ${phases.transitions}
 o-a{animation:offscript-cap 1ms infinite,offscript-hold 1ms infinite!important;animation-play-state:paused,paused!important}
@@ -156,11 +163,29 @@ ${fallback ? `o-n{display:block;position:fixed;z-index:2147483647;inset:auto 0 0
 @container style(${v('q1')}:1){o-n{display:none!important}}` : ''}`;
   const css = `${root}${phases.css}${fallback ? '@keyframes offscript-notice{to{height:auto;visibility:visible;padding:12px 16px;background:#fff6d6;color:#222}}\n' : ''}`;
   return {
-    numbers, local: phases.local, layer, css, buttonAttrs, captured, wrapper,
+    numbers, local: phases.local, layer, css, buttonAttrs, covers, captured, wrapper,
     before: [...q, ...event], after: queue,
-    open: `<${tags[0]}>${switches}${tags.slice(1).map(t => `<${t}>`).join('')}${notice}${fallback ? '<o-b>' : ''}`,
+    open: `<${tags[0]}>${switches}${hidden && `<o-p>${hidden}</o-p>`}${tags.slice(1).map(t => `<${t}>`).join('')}${notice}${fallback ? '<o-b>' : ''}`,
     close: (fallback ? '</o-b>' : '') + tags.toReversed().map(t => `</${t}>`).join(''),
   };
+}
+
+/** The mark of what is laid over an element that can be clicked and is no button. */
+export const COVER = 'offscript-c';
+/** The mark of the elements under it. One with a z-index would stand above it, so the mouse must go through them. */
+export const UNDER = 'offscript-u';
+/**
+ * The label finds the outside of its element by name. So the element itself keeps its own `position`, and whatever stands
+ * in it at its place. Where that does not work, because the element is positioned, 0px is right: then the label
+ * is placed inside it. The label is transparent.
+ */
+function coverRules(els, key) {
+  const at = el => element(el, key), side = s => `${s}:anchor(${s},0px)!important`;
+  return `[${key}~=${COVER}]{all:unset!important;display:block!important;position:absolute!important;${['top', 'right', 'bottom', 'left'].map(side).join(';')};align-self:stretch!important;justify-self:stretch!important}
+[${key}~=${COVER}]::before,[${key}~=${COVER}]::after{content:none!important}
+[${key}~=${UNDER}]{pointer-events:none!important}
+${els.map((el, i) => `${at(el)}{anchor-name:--offscript-a${i}!important}\n${at(el)}>[${key}~=${COVER}]{position-anchor:--offscript-a${i}!important}`).join('\n')}
+`;
 }
 
 /**

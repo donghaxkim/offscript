@@ -59,6 +59,19 @@ draw();</script>`,
 <select id="u"><optgroup label="G" disabled><option>off</option></optgroup><optgroup label="H"><option disabled>x</option><option>first</option><option>second</option></optgroup></select>
 <script>${COUNT}const at = id => id + ':' + $(id).value + ' ' + $(id).selectedIndex; function r() { n++; $('k').textContent = n; $('o').textContent = at('s') + ', ' + at('t') + ', ' + at('u'); }
 $('s').onchange = r; $('t').onchange = r; $('u').onchange = r;</script>`,
+  'clicks on things that are no buttons: borders, padding, layers, table cells, a scrolling list, lines of text': `<!DOCTYPE html><style>body{font:16px sans-serif;margin:6px}
+li{padding:6px 12px;border:5px solid gray;margin:4px}li b{position:relative;z-index:3;background:gold}li:first-child{color:green}li:last-child{color:blue}li>:first-child{font-style:italic}li>:last-child{text-decoration:underline}li>:only-child{letter-spacing:2px}
+li *+*{font-size:20px}li>:nth-child(2){opacity:.5}.on{background:pink}.pos{position:absolute;right:10px;top:10px;width:60px;height:40px;border:3px solid}.box{height:70px;overflow:auto;position:relative}.center{display:flex;align-items:center;justify-content:center;height:60px;border:1px solid}
+td{border:1px solid;padding:4px 10px}.mid{border-radius:50%;padding:8px;transform:rotate(3deg)}label{color:red;padding:30px}</style>
+<ul><li><b>one</b></li><li>two <i>x</i> <u>y</u></li><li></li></ul><div class="pos k">pos</div><div class="box"><p class="k">p1</p><p class="k">p2</p><p class="k">p3</p></div>
+<div class="center k"><span>middle</span></div><table><tr><td>a</td><td>b <b>c</b></td></tr></table><p>text <span class="k mid">inline</span> text <span class="k">more text to click</span></p><p id="o"></p>
+<script>${COUNT}const said = x => { n++; $('o').textContent = n + ' ' + x; }; document.querySelectorAll('li').forEach((li, i) => li.addEventListener('click', () => { li.classList.toggle('on'); said('li' + i); }));
+document.querySelectorAll('.k').forEach((e, i) => { e.onclick = function () { this.classList.toggle('on'); said('k' + i); }; });
+document.querySelectorAll('td').forEach((e, i) => e.addEventListener('click', event => said('td' + i + event.target.tagName)));</script>`,
+  'clicks that go outwards: one in the other, one that does nothing, a list around': `<!DOCTYPE html><style>div{padding:14px;border:2px solid}#a{background:#eef}.on{color:red}.cell{display:inline-block;width:40px;height:40px;padding:0}.off{opacity:.4}</style>
+<div id="a" onclick="a++;draw()">outer <div id="b">inner <span>deep</span></div><div id="quiet">quiet</div></div><div id="grid"><div class="cell" data-n="1">1</div><div class="cell off" data-n="2">2</div><div class="cell" data-n="3"><b>3</b></div></div><p id="o"></p>
+<script>let a = 0, b = 0, last = '-', order = 0; const $ = id => document.getElementById(id); function draw() { $('o').textContent = a + ' ' + b + ' ' + last + ' ' + order; }
+$('b').addEventListener('click', () => { b++; order = a; draw(); }); $('grid').addEventListener('click', e => { const c = e.target.closest('.cell'); if (!c || c.classList.contains('off')) return; last = c.dataset.n; c.classList.toggle('on'); draw(); }); draw();</script>`,
   'rules for ::before and ::after of everything': `<!DOCTYPE html><style>*::before{content:"."}body *::after{content:"x";color:red;border:2px solid blue;padding:3px;font-size:30px;position:relative;top:5px}button{min-width:40px}</style>
 <button id="b">b</button><p id="m">-</p><div><span id="n">0</span> end</div><script>${COUNT}$('b').onclick=()=>{n++;$('n').textContent=n;$('m').textContent=n%3?'some text':''}</script>`,
   'rules that look at attributes of buttons': `<!DOCTYPE html><style>button:not([type]){background:yellow}[type=button]{background:tomato}[popovertarget]{color:red}button:not([popovertarget]){font-size:20px}[autocomplete]{opacity:.5}</style>

@@ -35,7 +35,7 @@ export function parsePage(html, filename = 'app.html') {
   const fail = (offset, message, hint = '') => { throw new CompileError(message, { ...lines.at(offset), hint }); };
   const document = parse(html, { sourceCodeLocationInfo: true });
   const page = {
-    html, filename, document, elements: [], byKey: new Map(), byNode: new Map(), nextKey: 0, scripts: [], styles: [], handlers: [],
+    html, filename, document, elements: [], byKey: new Map(), byNode: new Map(), nextKey: 0, scripts: [], styles: [], handlers: [], covered: new Set(),
     /** Line and column (both from 1) of an offset in the file. */
     position: offset => lines.at(offset),
     fail,

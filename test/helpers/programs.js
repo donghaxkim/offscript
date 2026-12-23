@@ -383,6 +383,7 @@ class Writer {
 /** Returns { html, script } for one random app. */
 export function randomProgram(seed) {
   const w = new Writer(seed);
+  let plain = null;
   const outputs = w.int(2, 4), cells = w.chance(0.5) ? w.int(3, 5) : 0;
   const hasControls = w.chance(0.3), usesRandom = w.chance(0.3), shuffles = usesRandom && w.chance(0.5);
   const html = ['<!DOCTYPE html>', '<body>'];
@@ -491,7 +492,9 @@ export function randomProgram(seed) {
     html.push('<button id="others">all</button>');
     w.line("$('others').onclick = () => { others.forEach(f => f()); };");
     const made = w.chance(0.3) ? w.int(1, 3) : 0;
-    if (!made) for (let i = 0; i < cells; i++) html.push(`<button class="cell"></button>`);
+    // Now and then they are no buttons. An own way to choose, so that the other programs stay as they were.
+    if (!made && seed % 3 === 0) plain = ['div', 'span', 'li'][seed % 9 / 3];
+    if (!made) for (let i = 0; i < cells; i++) html.push(`<${plain ?? 'button'} class="cell"></${plain ?? 'button'}>`);
     else html.push('<div id="board">...</div>');
     // Or the script makes them while the page loads.
     if (made === 1) w.line(`$('board').innerHTML = ''; for (let i = 0; i < ${cells}; i++) { const c = document.createElement('button'); c.classList.add('cell'); c.textContent = i * 2; $('board').appendChild(c); }`);
@@ -507,7 +510,7 @@ export function randomProgram(seed) {
         if (own) w.vars = [...w.vars, { name: 'own', type: 'num', fixed: shared || w.chance(0.3) }];
         body();
         if (w.chance(0.3)) w.line(`cell.classList.${w.pick(['toggle', 'add'])}('hit');`);
-        if (w.chance(0.2)) w.line('cell.disabled = true;');
+        if (w.chance(0.2) && !plain) w.line('cell.disabled = true;');
       }, '});');
     }, '});');
   }

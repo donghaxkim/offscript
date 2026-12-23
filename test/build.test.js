@@ -37,7 +37,7 @@ const REFUSED = {
   'a script': [`$('box').innerHTML = '<script>1<\\/script>';`, /<script> cannot be made/],
   'a javascript: link': [`$('box').innerHTML = '<a href="javascript:1">x</a>';`, /javascript:/],
   'elements that depend on chance': [`if (Math.random() < 0.5) $('box').append('x');`, /while the page loads/],
-  'a click on a made <div>': [`const d = document.createElement('div'); d.onclick = () => {}; $('box').append(d);`, /Clicks on <div>/],
+  'a click on a made picture': [`const d = document.createElement('img'); d.onclick = () => {}; $('box').append(d);`, /Clicks on <img>/],
   'an event as an attribute': [`const d = document.createElement('button'); d.setAttribute('onclick', 'go()'); $('box').append(d);`, /addEventListener|not supported/],
 };
 for (const [name, [script, message]] of Object.entries(REFUSED)) test(`building refused: ${name}`, () => {

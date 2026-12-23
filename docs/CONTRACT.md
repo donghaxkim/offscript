@@ -45,6 +45,7 @@ el   = string key such as 'e3'
 - Listeners created by the same source code (a loop, `forEach`) share one `ev`; what differs becomes `a0..`.
 - `Math.random()` = `seed/99991` after `seed = (seed*1103 + 12345) % 99991`. Default start: 12345.
 - Page writes: a slot is derived from state only when proven always fresh; otherwise the interpreter adds hidden state for it. The emitter does not need to know which.
+- A click source has `cover: true` when `el` is no button: then the back end lays a label over it. `ev: 0` there means: catch the click and do nothing.
 - `state[].at` and text `slots[].at` are optional: `{ line, column }` of the last assignment, and `state[].places` has one per event: `{ [ev]: { line, column } }`. They are for warnings that only the back end can give.
 - Handler no-op while `disabled` is handled by the interpreter.
 

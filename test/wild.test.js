@@ -13,29 +13,29 @@ import { randomNumbers } from './helpers/programs.js';
 const EARLY = /first tick after a start can come up to/, NOTHING = /finds nothing when no element matches/;
 /** What the CSS hides (nobody can press that), and the warnings that belong to this app. */
 const WORKS = {
+  '01-todo': {},
   '02-stopwatch': { warns: [EARLY] },
   '04-currency': { warns: [NOTHING] },
   '05-quiz': { hides: '.hidden', warns: [/can be outside the array/] },
   '06-tabs': {},
   '07-accordion': {},
+  '08-star-rating': {},
   '09-theme-picker': {},
   '10-dice': {},
   '12-rock-paper-scissors': {},
   '14-shopping-cart': {},
   '15-traffic-light': { warns: [EARLY] },
+  '16-seat-picker': {},
   '18-wizard': { hides: '.step:not(.active)' },
+  '20-connect-four': {},
 };
 /** Refused: the message, and whether anything could be done about it. */
 const REFUSED = {
-  '01-todo': [/Clicks on <li>/, 'can be done with <button>'],
   '03-bmi': [/Changes of <input>/, 'never: a slider cannot be read without JavaScript'],
-  '08-star-rating': [/Clicks on <span>/, 'can be done with <button>'],
   '11-hangman': [/length of an array/, 'a list that grows'],
   '13-pomodoro': [/Classes on <body>/, 'can be done with a <div> around everything'],
-  '16-seat-picker': [/Clicks on <div>/, 'can be done with <button>'],
   '17-guest-names': [/`submit`/, 'never: typed text'],
   '19-dimmer': [/Changes of <input>/, 'never: a slider cannot be read without JavaScript'],
-  '20-connect-four': [/Clicks on <div>/, 'can be done with <button>'],
 };
 
 /** Ten more, written when the work on the first twenty was done. 2 of them compiled at that moment. */
@@ -71,5 +71,5 @@ for (const [name, [message, why]] of [...Object.entries(REFUSED), ...Object.entr
 });
 
 test('the hit rate', t => {
-  t.diagnostic(`${Object.keys(WORKS).length} of ${files.length} compile as they are, ${Object.keys(HINTED).length} more after following the messages`);
+  t.diagnostic(`${Object.keys(WORKS).length} of ${files.length} compile as they are, ${Object.keys(HINTED).filter(n => n in REFUSED).length} more after following the messages`);
 });

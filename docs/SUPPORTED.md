@@ -19,7 +19,7 @@ The short version, for deciding whether your app fits:
 
 1. One HTML file, with the JavaScript and the CSS inside it.
 2. Every element the app will ever show is in the HTML, or the script makes it once while the page loads. After that the program shows, hides and fills elements. It does not add or remove them.
-3. People use it with buttons, checkboxes, radio buttons and dropdowns. They do not type, and there are no sliders. What people click is a `<button>`, not a `<div>` or `<li>`.
+3. People use it with buttons, checkboxes, radio buttons and dropdowns. They do not type, and there are no sliders.
 4. It remembers whole numbers, true/false, and texts you wrote in the source, in variables, arrays and objects. Arrays keep their length and objects keep their keys.
 5. It can start again from zero when the page is reloaded.
 
@@ -149,6 +149,7 @@ Simple selectors are: a tag, `#id`, `.class`, `[name=value]`, `:checked`, `:firs
 |---|---|
 | A click on a `<button>` | `tabs[0].addEventListener('click', () => { n++; $('note').textContent = n; });` |
 | The same, shorter | `tabs[0].onclick = () => { n = 0; $('note').textContent = n; };` |
+| Clicks on things that are no buttons, such as `<div>`, `<li>`, `<span>` and `<td>` | `$('card').onclick = () => { n++; $('note').textContent = n; };` |
 | One listener for all the buttons inside an element | `document.body.addEventListener('click', event => { if (!event.target.matches('.tab')) return; n++; $('note').textContent = event.target.dataset.size; });` |
 | Which button was it? | `const pick = event => { n = Number(event.currentTarget.dataset.size); $('note').textContent = n; }; tabs.forEach(tab => tab.addEventListener('click', pick));` |
 | A checkbox | `$('check').onchange = () => { $('note').hidden = !$('check').checked; };` |
@@ -251,7 +252,7 @@ In the last column, code that ends in `;` is tested too.
 | Typed text and sliders | `$('typed').oninput = () => { n++; };` | Buttons, checkboxes or a `<select>`. No way to read free text or `<input type="range">` without JavaScript was found. |
 | Keys | `document.addEventListener('keydown', () => { n++; });` | Buttons on the page. They can be focused and pressed with Enter or Space. |
 | Mouse position, dragging, hovering | `$('go').onmousemove = () => { n++; };` | Buttons. For hovering, use `:hover` in CSS. |
-| Clicks on something that is not a button | `$('card').onclick = () => { n++; };` | Make it a `<button>`, and style it as you like. |
+| Clicks on a picture or a text field, or on something with links or controls inside | `$('typed').onclick = () => { n++; };` | Listen on a `<div>` around the picture, or on a part without the link. |
 | `click` on a checkbox or dropdown | `$('check').onclick = () => { n++; };` | `$('check').onchange = () => { n++; };` |
 | A click next to the buttons | `document.addEventListener('click', () => { n++; });` | Only look at buttons: `document.addEventListener('click', event => { if (event.target.closest('button')) n++; });` |
 | `removeEventListener` | `$('go').removeEventListener('click', $);` | A variable that says whether the click counts: `let open = true; tabs[0].onclick = () => { if (!open) return; open = false; n++; };` |
@@ -296,7 +297,6 @@ A timer that starts in a handler works, with a warning. The page cannot restart 
 | A script in another file | `<script src="app.js"></script>` | Copy it into the page. Several scripts in one page are fine. |
 | Modules, `import`, npm packages | `<script type="module">let a = 1;</script>` | `<script>let a = 1;</script>` |
 | `javascript:` links | `<a href="javascript:go()">Go</a>` | A button. |
-| A handler on something that is not a button | `<div onclick="go()">Go</div><script>function go() {}</script>` | `<button onclick="go()">Go</button><script>function go() {}</script>` |
 | A button that also sends a form | `<form><button onclick="go()">Go</button></form><script>function go() {}</script>` | `<form><button type="button" onclick="go()">Go</button></form><script>function go() {}</script>` |
 | Names the browser already uses in `onclick` | `<button onclick="clear()">C</button><script>function clear() {}</script>` | `<button onclick="clearAll()">C</button><script>function clearAll() {}</script>` |
 | Using an element by its bare id | `<p id="box"></p><script>box.textContent = 'Hi';</script>` | `<p id="box"></p><script>document.getElementById('box').textContent = 'Hi';</script>` |
@@ -335,13 +335,13 @@ A warning means the page was written, and one case may differ. If the compiler c
 | Writing past the end of an array. JavaScript makes it longer; the page ignores it. | `list[n] = 5;` | `if (n < 4) list[n] = 5;` |
 | `console.log` is left out. | `console.log(n);` | `$('out').textContent = n;` |
 
-There are also warnings for `@import`, for linked stylesheets, for `:empty` in CSS, and for apps that need more than 1,500 intermediate values.
+There are also warnings for `@import`, for linked stylesheets, for `:empty` in CSS, for `:hover` on something inside an element that listens to clicks, for `dir="auto"` around text that the app sets, for the character `\0`, for numbers that can get too large, and for apps that need more than 1,500 intermediate values.
 
 ## Limits
 
 | Limit | Value |
 |---|---|
-| Largest number shown exactly | 2,000,000,000 above or below zero. There is no warning when an app goes past it. |
+| Largest number shown exactly | 2,000,000,000 above or below zero. There is a warning when an app can really pass it, by multiplying or in large steps. A counter that goes up by one gets no warning. |
 | Largest number for `toFixed` | 500,000,000 above or below zero |
 | Timers | 2 |
 | Intermediate values per event | warning above 1,500, refused above 8,000 |
@@ -356,6 +356,7 @@ There are also warnings for `@import`, for linked stylesheets, for `:empty` in C
 
 | What you may notice | Why |
 |---|---|
+| Something that is no button but listens to clicks cannot be selected with the mouse, and its inner elements see no `:hover` | A transparent layer lies over it, and that takes the click. For an inline element whose text continues on the next line, the layer covers the whole rectangle around both lines. |
 | Pressing the same button twice quickly can lose both presses | A button flips a switch. If the second flip comes before the first press is handled, nothing seems to have changed. On a fast computer the gap is about 60 ms: 20 of 20 presses counted at 100 ms apart, and 6 of 20 at 60 ms. With the browser slowed down 4 times, presses 124 to 921 ms apart were lost in tic-tac-toe. |
 | Different buttons pressed quickly may be handled in another order | All events wait in one queue. The one whose button comes first in the page goes first, not the one that was pressed first. On a fast computer this needs presses within roughly 50 to 75 ms. Slowed down 4 times, tic-tac-toe swapped presses that were up to 2.4 seconds apart. |
 | A click may be handled before a timer tick that was already due | Timers go last in the queue. In Snake the longest gap was 43 ms at normal speed and 619 ms slowed down 4 times. |

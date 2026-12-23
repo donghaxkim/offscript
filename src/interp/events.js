@@ -115,8 +115,8 @@ export function runListeners(vm, group, columns) {
     const same = members.map(m => m.listeners[i]), { around } = same[0];
     // The listener of an element around the button: `this` and event.currentTarget are that element.
     const current = around ? { k: 'element', element: around } : target;
-    const event = { k: 'event', target, current, travels: members[0].listeners.some(l => l.around && l.around !== around), type: same[0].type ?? kind, shared: members[0].listeners.length > 1 };
-    if (same[0].value.k === 'attribute') runAttribute(vm, same, target, event, columns);
+    const event = { k: 'event', target, current, travels: members[0].listeners.some(l => l.around && l.around !== around), type: same[0].type ?? kind, beside: vm.page.covered.has(members[0].element), shared: members[0].listeners.length > 1 };
+    if (same[0].value.k === 'attribute') runAttribute(vm, same, current, event, columns);
     else {
       const functions = same.map(x => x.value), f = functions[0];
       const all = functions.every(x => x === f) ? f : {

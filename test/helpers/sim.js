@@ -3,6 +3,7 @@
 import vm from 'node:vm';
 import { evaluate } from '../../src/graph.js';
 import { insertNodes, isInPage, makeElement, parseHtml, parsePage, removeChildren, setAttributeOf, innerHtmlOf, textNodeOf, textOf } from '../../src/frontend.js';
+import { canBeCovered } from '../../src/interp/library.js';
 import { REFLECTED } from '../../src/interp/build.js';
 import { interpret, readText } from '../../src/interp.js';
 import { matches, parseSelector } from '../../src/interp/selectors.js';
@@ -12,6 +13,7 @@ import { declarations } from '../../src/interp/styles.js';
 export class ModelRun {
   constructor(model, page) {
     this.model = model;
+    this.page = page;
     this.isRadio = key => page.byKey.get(key).attrs.get('type') === 'radio';
     this.sameGroup = (a, b) => page.byKey.get(a).attrs.get('name') === page.byKey.get(b).attrs.get('name');
     this.state = model.state.map(s => s.init);
@@ -29,7 +31,13 @@ export class ModelRun {
       if (!Number.isInteger(v)) throw new Error(`State ${this.model.state[i].name} became ${v}`);
     });
   }
-  click(key) { this.fire(this.model.sources.find(s => s.kind === 'click' && s.el === key)); }
+  click(key) {
+    // On elements that are no buttons, the innermost one that has something laid over it gets the click.
+    const find = e => this.model.sources.find(s => s.kind === 'click' && s.el === e.key);
+    let e = this.page.byKey.get(key);
+    if (this.page.covered.has(e)) while (e.parent && !find(e)) e = e.parent;
+    this.fire(find(e));
+  }
   tick(ms) { for (const s of this.model.sources) if (s.kind === 'timer' && (ms === undefined || s.ms === ms)) this.fire(s); }
   change(key, value) {
     const c = this.model.controls.find(x => x.el === key);
@@ -261,7 +269,7 @@ const isPlainName = name => /^[a-zA-Z_$][\w$]*(\[(\d+|'[^'\]]*')\]|\.[a-zA-Z_$][
 export function possibleEvents(page) {
   const out = [];
   for (const e of page.elements) {
-    if (e.tag === 'button') out.push(['click', e.key]);
+    if (e.tag === 'button' || (page.covered.has(e) && canBeCovered(e))) out.push(['click', e.key]);
     if (e.tag === 'select') e.node.childNodes.filter(n => n.tagName === 'option').forEach((_, i) => out.push(['change', e.key, i]));
     if (e.tag === 'input' && e.attrs.get('type') === 'checkbox') out.push(['change', e.key, 0], ['change', e.key, 1]);
     if (e.tag === 'input' && e.attrs.get('type') === 'radio') out.push(['change', e.key, 1]);

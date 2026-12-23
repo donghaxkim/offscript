@@ -28,6 +28,18 @@ const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META',
 /** Same generator as the compiled page, injected into the original. */
 const SEEDED = `(() => { let s = 12345; Math.random = () => (s = (s * 1103 + 12345) % 99991) / 99991; })();`;
 
+/**
+ * Notes in the original which elements listen to clicks, so that the rig clicks those that are no buttons as well. What
+ * is inside them can react differently, so every point of such an element is worth a try.
+ */
+const NOTE_CLICKS = `(() => {
+  const mark = e => { if (e instanceof Element) e.setAttribute('data-rig-click', ''); };
+  const add = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (type, ...rest) { if (type === 'click') mark(this); return add.call(this, type, ...rest); };
+  const on = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'onclick');
+  Object.defineProperty(HTMLElement.prototype, 'onclick', { ...on, set(f) { if (f) mark(this); on.set.call(this, f); } });
+})();`;
+
 /** Removes `--x: random(...)` declarations inside <style>, so the compiled page uses its fixed seed. */
 export function stripCssRandom(html) {
   return html.replace(/(<style[^>]*>)([\s\S]*?)(<\/style>)/gi, (_, a, css, z) =>
@@ -243,12 +255,14 @@ function diffViews(a, b, pairs, { geometry, tolerance }) {
 
 // ---------------------------------------------------------------- acting on a page
 
-async function centre(cdp, backendNodeId) {
+/** A point in an element: the middle, or `spot` = [across, down] from 0 to 1. */
+async function centre(cdp, backendNodeId, spot) {
   try {
     await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId });
     const { quads } = await cdp.send('DOM.getContentQuads', { backendNodeId });
     if (!quads.length) return null;
     const q = quads[0];
+    if (spot) return [q[0] + (q[4] - q[0]) * spot[0], q[1] + (q[5] - q[1]) * spot[1]];
     return [(q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4];
   } catch { return null; }
 }
@@ -269,11 +283,13 @@ async function act(side, pair, event, key) {
     await page.keyboard.press(event.method === 'enter' ? 'Enter' : 'Space');
     return;
   }
-  const at = await centre(cdp, id);
+  const at = await centre(cdp, id, event.spot);
   if (!at) return;
   if (event.method === 'tap') await page.touchscreen.tap(...at);
   else await page.mouse.click(at[0], at[1], { delay: 15 });
 }
+
+const CLICKABLE = p => p.tag !== 'BUTTON' && p.tag !== 'HTML' && ('data-rig-click' in p.attrs || 'onclick' in p.attrs);
 
 function chooseEvent(rng, pairs, current) {
   const enabled = [], disabled = [];
@@ -282,7 +298,7 @@ function chooseEvent(rng, pairs, current) {
     if (p.tag === 'SELECT') selectNth++;
     const v = current[i];
     const isLabel = p.tag === 'LABEL';
-    if (!(CONTROL(p) || isLabel) || v.gone || !v.shown || !v.box || v.box[2] < 2 || v.box[3] < 2) return;
+    if (!(CONTROL(p) || isLabel || CLICKABLE(p)) || v.gone || !v.shown || !v.box || v.box[2] < 2 || v.box[3] < 2) return;
     (v.disabledAttr ? disabled : enabled).push({ i, p, selectNth });
   });
   const tryDisabled = disabled.length && (rng() < 0.08 || !enabled.length);
@@ -295,6 +311,10 @@ function chooseEvent(rng, pairs, current) {
   const type = (p.attrs.type || '').toLowerCase();
   if ((type === 'checkbox' || type === 'radio') && method === 'enter') method = 'space';
   const event = { target: i, method, element: p.path };
+  if (CLICKABLE(p)) {
+    if (method === 'enter' || method === 'space') event.method = 'mouse';
+    event.spot = [0.04 + rng() * 0.92, 0.04 + rng() * 0.92];
+  }
   if (p.tag === 'SELECT') {
     event.method = 'select';
     event.selectNth = nth;
@@ -360,6 +380,7 @@ export async function runDifferential(o) {
     };
     const A = await open(true), B = await open(false);
     await A.context.addInitScript(SEEDED);
+    await A.context.addInitScript(NOTE_CLICKS);
     A.page.on('pageerror', e => log.push('original page error: ' + e.message));
     if (timers) {
       await A.page.clock.install({ time: 0 });

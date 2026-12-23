@@ -11,7 +11,7 @@ import { isInPage, walk } from './frontend.js';
 import { isShadowedInAttribute } from './interp/attr-names.js';
 import { Columns, groupListeners, runCode, runListeners } from './interp/events.js';
 import { CannotShare, Interpreter, NotAView, SEED_STATE } from './interp/interpreter.js';
-import { RANDOM, besideButtons, control, isInForm, setListener, spreadDelegates } from './interp/library.js';
+import { RANDOM, TABLE_PARTS, besideButtons, canBeCovered, control, isInForm, setListener, spreadDelegates } from './interp/library.js';
 import { STRONG, cssName } from './interp/styles.js';
 import { checkHolders, checkKept, guessHolds, guessHoldsAtLoad, isHeldAtLoad, isHeldNow, nextGuess, startValue, takeAsFacts } from './interp/timers.js';
 import { CellRepresentation, OLD_TEXT, TextRepresentation } from './interp/representation.js';
@@ -89,6 +89,7 @@ class Analysis extends Interpreter {
     // What the program made or took out, and what is not in the page now, nobody can see or press.
     for (const [id, cell] of this.slots) if (!isInPage(this.page, cell.slot.element)) this.slots.delete(id);
     for (const e of [...this.listeners.keys()]) if (!isInPage(this.page, e)) this.listeners.delete(e);
+    this.delegates = this.delegates.filter(d => isInPage(this.page, d.element));
     this.loadChecks = this.checks;
     this.loadCells = [...this.reachableCells(), ...this.timers.map(t => t.active)];
     for (const cell of [...this.loadCells, ...this.slots.values()]) {
@@ -142,6 +143,7 @@ class Analysis extends Interpreter {
     visitScope(this.globals);
     for (const { click, change } of this.listeners.values()) for (const x of [...click, ...change]) visitValue(x.value);
     for (const timer of this.timers) visitValue(timer.value);
+    for (const d of this.delegates) visitValue(d.value);
     return [...cells];
   }
 
@@ -263,7 +265,7 @@ class Analysis extends Interpreter {
           this.unkept.clear();
         });
         for (const [cell, v] of changes) if (!cell.flag && cell.value !== v && !(v.node && cell.value.k === v.k && cell.value.node === v.node)) {
-          this.fail(node, `A click in <${element.tag}> next to its buttons would do something too, and without JavaScript only buttons can be clicked.`, "Start the handler with: const button = event.target.closest('button'); if (!button) return;");
+          this.fail(node, `A click in <${element.tag}> next to its buttons would do something too, which is not supported when there are buttons inside.`, "Start the handler with: const button = event.target.closest('button'); if (!button) return; and give the other elements a listener of their own.");
         }
       } catch (error) {
         this.calls = [];
@@ -323,6 +325,7 @@ class Analysis extends Interpreter {
   }
 
   isDisabled(element) {
+    if (this.page.covered.has(element)) return this.boolean(false);       // only buttons and controls can be
     for (let p = element.parent; p; p = p.parent) if (p.tag === 'fieldset' && p.attrs.has('disabled')) return this.boolean(true);
     return this.slots.get(`${element.key} disabled`)?.value ?? this.boolean(element.attrs.has('disabled'));
   }
@@ -605,6 +608,7 @@ class Analysis extends Interpreter {
           else if (!this.alwaysDisabled(m.element)) found.push({ kind, el: m.element.key, ev, args, order: m.element.order });
         });
       }
+      if (kind === 'click') this.settleCovers(found, events);
       if (kind === 'timer') { this.checkTimerCount(found); sources.push(...found); }
       else sources.push(...found.sort((a, b) => a.order - b.order).map(({ order: _, ...source }) => source));
     }
@@ -697,6 +701,28 @@ class Analysis extends Interpreter {
     });
   }
   controlOf(element) { return this.controls.find(c => c.element === element).id; }
+  /**
+   * Clicks on elements that are no buttons. An element that reacts just like the one around it needs nothing of its own.
+   * One that does nothing, inside one that does something, must catch the click: that is an event 0.
+   */
+  settleCovers(found, events) {
+    const { covered } = this.page, reaction = new Map();       // element -> what a click on it does, as text
+    const meaning = events.map(changes => [...changes].map(([id, node]) => `${id}=${node.id}`).join());
+    const own = e => JSON.stringify(found.filter(s => s.el === e.key).map(s => [meaning[s.ev - 1], s.args]));
+    for (const e of [...covered].sort((a, b) => a.order - b.order)) {
+      let outer = e.parent;
+      while (outer && !reaction.has(outer)) outer = outer.parent;
+      const mine = own(e), around = outer ? reaction.get(outer) : '[]';
+      const drop = () => { for (let i = found.length - 1; i >= 0; i--) if (found[i].el === e.key) found.splice(i, 1); };
+      if (mine === around || TABLE_PARTS.has(e.tag)) { drop(); continue; }
+      const { node } = this.listeners.get(e).click[0];
+      if (!canBeCovered(e)) this.fail(node, `A click on the <${e.tag}> would do something else than a click around it, and it cannot be told apart without JavaScript.`,
+        e.tag === 'body' || e.tag === 'html' ? 'Listen to an element inside <body>.' : 'Use event.currentTarget instead of event.target, or put it in an element of its own.');
+      reaction.set(e, mine);
+      if (mine === '[]') found.push({ kind: 'click', el: e.key, ev: 0, args: [], order: e.order });
+      for (const s of found) if (s.el === e.key) s.cover = true;
+    }
+  }
   alwaysDisabled(element) {
     const v = this.isDisabled(element);
     return isConst(v.node) && v.node.value === 1;

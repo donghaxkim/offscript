@@ -13,6 +13,7 @@
 import { CompileError } from './errors.js';
 
 const MAX_COPIES = 2000;
+const COUNTS = { 'first-child': [['nth-child', '1']], 'last-child': [['nth-last-child', '1']], 'only-child': [['nth-child', '1'], ['nth-last-child', '1']] };
 const HAS_RULES = new Set(['media', 'supports', 'layer', 'container', 'scope', 'starting-style', 'document', '-moz-document']);
 const TAKES_SELECTORS = new Set(['is', 'where', 'has', 'not', 'matches', '-webkit-any', '-moz-any']);
 
@@ -21,6 +22,8 @@ const TAKES_SELECTORS = new Set(['is', 'where', 'has', 'not', 'matches', '-webki
  * @param {{ classVars: { el:string, name:string, cssVar:string }[],
  *   stateVars?: { el:string, prop:'disabled'|'hidden', cssVar:string }[],   // for :disabled, :enabled, [hidden]
  *   added?: Map<string,string>,          // attributes that only the compiled page has => selector for those elements
+ *   cover?: string,                      // selector for the extra first child of elements that can be clicked
+ *   covered?: { tag:string, id:string, classes:string[] }[],   // elements under such a child: the mouse does not reach them
  *   wrapper?: string, key?: string, body?: { id?:string, classes?:string[] }, position?: (offset:number) => { line:number, column:number } }} options
  */
 export function rewriteCss(css, options) {
@@ -28,7 +31,9 @@ export function rewriteCss(css, options) {
 }
 
 class Rewriter {
-  constructor(css, { classVars = [], stateVars = [], wrapper = 'o-a', key = 'data-k', body = {}, added = new Map(), position }) {
+  constructor(css, { classVars = [], stateVars = [], wrapper = 'o-a', key = 'data-k', body = {}, added = new Map(), cover = null, covered = [], position }) {
+    this.cover = cover;
+    this.covered = covered;
     this.added = added;
     this.edits = 0;
     this.css = css;
@@ -187,7 +192,23 @@ class Rewriter {
       current.parts.push(part);
       i = part.end;
     }
-    return combinator || !steps.length ? null : steps;
+    if (combinator || !steps.length) return null;
+    if (this.cover) steps.forEach((step, k) => this.besideCovers(step, steps[k + 1]?.combinator ?? ''));
+    return steps;
+  }
+
+  /** `* + p` must not start at one of our labels. And nothing hovers over what lies under them. */
+  besideCovers(step, next) {
+    if ('+~'.includes(next || ' ') && !step.parts.some(p => ['class', 'id', 'nest'].includes(p.type) || (p.type === 'tag' && p.name !== 'label'))) {
+      this.edits++;
+      const at = step.parts.findIndex(p => p.type === 'element');
+      step.parts.splice(at < 0 ? step.parts.length : at, 0, raw(`:not(:where(${this.cover}))`));
+    }
+    if (!step.parts.some(p => p.name === 'hover' || p.name === 'active')) return;
+    const fits = e => step.parts.every(p => (p.type === 'tag' ? p.name === e.tag : p.type === 'class' ? e.classes.includes(p.name) : p.type === 'id' ? p.name === e.id : true));
+    if (step.parts.some(p => ['tag', 'class', 'id'].includes(p.type)) && this.covered.some(fits)) {
+      this.warn(step.offset, 'This :hover or :active is inside something that can be clicked, and will not be seen there.', 'Put :hover on the element with the click listener, for example li:hover b { ... }.');
+    }
   }
 
   part(i, end) {
@@ -214,6 +235,7 @@ class Rewriter {
       if (!name) return null;
       const lower = name.value.toLowerCase();
       if (css[name.end] !== '(') {
+        if (this.cover && !double && COUNTS[lower]) return this.countWithoutCovers(i, name.end, COUNTS[lower]);
         if (lower === 'empty') this.warn(i, '`:empty` does not see text that the compiled page adds.', 'Use a class instead: classList.toggle(\'empty\', condition).');
         return make(double ? 'element' : 'pseudo', name.end, { name: lower, ...(lower === 'disabled' && { atom: ':disabled' }), ...(lower === 'enabled' && { not: ':disabled' }) });
       }
@@ -223,6 +245,7 @@ class Rewriter {
         return list && make('function', stop + 1, { name: lower, list });
       }
       const inside = css.slice(name.end + 1, stop);
+      if (this.cover && (lower === 'nth-child' || lower === 'nth-last-child') && !/\bof\b/.test(inside)) return { ...this.countWithoutCovers(i, stop + 1, [[lower, inside.trim()]]), end: stop + 1 };
       if (/^nth-/.test(lower) && /\bof\b/.test(inside)) this.rejectSwitches(inside, i, `:${lower}()`);
       return make(double ? 'element' : 'pseudo', stop + 1, { name: lower });
     }
@@ -230,6 +253,12 @@ class Rewriter {
     if (!name) return null;
     if (css[name.end] === '|') return null;
     return make('tag', name.end, { name: name.value.toLowerCase() });
+  }
+  /** `:first-child` counts our labels too. `:nth-child(1 of ...)` skips them, and :where() keeps the same weight. */
+  countWithoutCovers(i, end, [first, second]) {
+    this.edits++;
+    const one = ([name, n]) => `:${name}(${n} of :not(:where(${this.cover})))`;
+    return { type: 'pseudo', name: first[0], text: one(first) + (second ? `:where(${one(second)})` : ''), end, offset: i };
   }
   /** The selector list inside :is() and friends. In :has() each may start with a combinator. */
   argument(start, end) { return this.selectors(start, end); }

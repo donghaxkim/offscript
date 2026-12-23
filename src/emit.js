@@ -580,7 +580,7 @@ export function emit(model, { fallback = true, prefix = '', key = 'data-k', trac
     `@keyframes offscript-hold{0%,100%{${captured.map(c => `${c.held}:var(${c.kept},${c.init})`).join(';')}}}`,
   ].join('\n');
   return {
-    css, open: run.open, close: run.close, wrapper: run.wrapper, classVars, stateVars: propVars, buttonAttrs: run.buttonAttrs,
+    css, open: run.open, close: run.close, wrapper: run.wrapper, classVars, stateVars: propVars, buttonAttrs: run.buttonAttrs, covers: run.covers,
     stats: { stateVars, temporaries, longestChain: e.longest },
     layout,                                 // where each state lives: value = high * base + low, or the one variable
   };

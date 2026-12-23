@@ -2,7 +2,7 @@
 import { parse, serialize, html as spec } from 'parse5';
 import { emit } from './emit.js';
 import { rewriteCss } from './classes.js';
-import { optionMark } from './runtime.js';
+import { COVER, UNDER, optionMark } from './runtime.js';
 
 const HTML = spec.NS.HTML;
 const INTRO = 'This page contains no JavaScript. Offscript compiled it to HTML and CSS from the ordinary page below.\n' +
@@ -32,6 +32,7 @@ export function assemble(page, model, { fallback, embedSource }) {
     if (!isCss(style.element)) continue;
     const r = rewriteCss(style.css, {
       classVars: out.classVars, stateVars: out.stateVars, wrapper: out.wrapper, key, added,
+      cover: out.covers.size ? `[${key}~=${COVER}]` : null, covered: elements.filter(e => [...out.covers.keys()].some(el => inside(e, page.byKey.get(el)))),
       body: { id: body.id, classes: body.classes }, position: offset => page.position(style.start + offset),
     });
     warnings.push(...r.warnings);
@@ -39,7 +40,7 @@ export function assemble(page, model, { fallback, embedSource }) {
   }
 
   // ---- elements
-  const used = new Set([...slots.map(s => s.el), ...model.controls.map(c => c.el), ...out.buttonAttrs.keys()]);
+  const used = new Set([...slots.map(s => s.el), ...model.controls.map(c => c.el), ...out.buttonAttrs.keys(), ...out.covers.keys()]);
   for (const el of direction.elements) used.add(el);
   for (const el of used) mark(page.byKey.get(el).node, key, el);
   for (const c of model.controls) if (c.kind === 'select') {
@@ -57,6 +58,16 @@ export function assemble(page, model, { fallback, embedSource }) {
   }
   for (const [el, text] of out.buttonAttrs) {
     for (const [, name, value] of text.matchAll(/([-\w]+)="([^"]*)"/g)) setAttribute(page.byKey.get(el).node, name, value);
+  }
+  // First, so that what lies over an inner element is above it.
+  for (const [el, { id }] of out.covers) {
+    const { node } = page.byKey.get(el);
+    node.childNodes.unshift(elementNode('label', { for: id, [key]: COVER }, node));
+  }
+  const laidOver = [...out.covers.keys()].map(el => page.byKey.get(el));
+  for (const e of elements) if (!laidOver.includes(e) && laidOver.some(c => inside(e, c)) && !laidOver.some(c => inside(c, e))) {
+    const own = e.node.attrs.find(a => a.name === key)?.value;
+    mark(e.node, key, own ? `${own} ${UNDER}` : UNDER);
   }
   // :first-child, :nth-child() and + count scripts too, so where the page's CSS may count, something must stay.
   const counts = /:(?:first|last|only|nth|empty)|[+~]/i.test(cssText);

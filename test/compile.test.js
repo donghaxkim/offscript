@@ -78,6 +78,23 @@ test('attributes that only the compiled page has stay unseen by the page\'s CSS'
   assert.match(report.warnings[0].message, /adds the attribute `popovertarget`/);
 });
 
+test('clicks on elements that are no buttons: what is laid over them, and what is refused', () => {
+  const page = (body, script, css = '') => compile(app(body, `${COUNT} ${script}`, css && `<style>${css}</style>`));
+  const made = page('<ul id="u"><li id="a">a <b>b</b></li></ul><p id="o"></p>', "document.getElementById('a').onclick = add;").html;
+  const labels = find(made, n => n.tagName === 'label');
+  assert.equal(labels.length, 1, 'the <b> needs none of its own');
+  assert.equal(labels[0].parentNode.tagName, 'li');
+  assert.ok(byId(made, attr(labels[0], 'for')), 'the label has its button');
+  for (const [body, message] of [
+    ['<div id="a"><a href="x">l</a></div>', /there is a <a> inside/], ['<div id="a"><input type="checkbox"></div>', /<input> inside/],
+    ['<a href="x"><span id="a">l</span></a>', /inside a <a>/], ['<label><i id="a">l</i></label>', /inside a <label>/], ['<img id="a">', /Clicks on <img>/],
+  ]) assert.throws(() => page(`${body}<p id="o"></p>`, "document.getElementById('a').onclick = add;"), e => e instanceof CompileError && message.test(e.message) && e.hint.length > 20 && e.line > 0, body);
+  assert.throws(() => page('<div id="a"><img alt="x"></div><p id="o"></p>', "document.getElementById('a').onclick = e => { if (e.target.tagName === 'DIV') add(); };"), /click on the <img> would do something else/);
+  const hover = page('<div id="a"><b class="x">1</b></div><p id="o"></p>', "document.getElementById('a').onclick = add;", 'div:hover b{color:red} .x:hover{color:blue}').report.warnings;
+  assert.equal(hover.length, 1);
+  assert.match(hover[0].message, /:hover/);
+});
+
 test('dir="auto": fixed where the text itself is set, a warning where it is deeper', () => {
   const page = body => compile(app(body, "const o = document.getElementById('o'); document.getElementById('b').onclick = () => { o.textContent = 'שלום'; };"));
   assert.match(page('<button id="b">b</button><p id="o" dir="auto"></p>').html, /\[data-k~=e\d+\]\{unicode-bidi:plaintext\}/);

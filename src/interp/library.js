@@ -666,7 +666,7 @@ const EVENT_HINTS = {
 /** Checks that this element can report this event at all. */
 export function checkEvent(vm, e, event, node) {
   if (event === 'click') {
-    if (e.tag !== 'button') vm.fail(node, isControl(e) ? 'Clicks on checkboxes, radio buttons and lists are not supported.' : `Clicks on <${e.tag}> are not supported.`, isControl(e) ? "Use 'change'." : 'Make it a <button>, which also works with the keyboard. This CSS makes it look like plain text again: button { all: unset; cursor: pointer }');
+    if (e.tag !== 'button') vm.fail(node, isControl(e) ? 'Clicks on checkboxes, radio buttons and lists are not supported.' : `Clicks on <${e.tag}> are not supported.`, isControl(e) ? "Use 'change'." : 'Put it in a <div>, and listen to the clicks on that.');
     for (const a of ['popovertarget', 'commandfor']) if (e.attrs.has(a)) vm.fail(e.offset, `A button with ${a} cannot also have a click handler.`, 'Use two buttons.');
     const type = (e.attrs.get('type') ?? '').toLowerCase();
     if (type !== 'button' && (isInForm(e) || e.attrs.has('form'))) vm.fail(e.offset, 'This button submits its form, which loads a new page.', 'Add type="button" to the button.');
@@ -691,13 +691,15 @@ const isAroundControls = (vm, e, event) => (event === 'change' || event === 'inp
 function addDelegate(vm, e, f, isProperty, node, type) {
   const list = vm.delegates, mine = d => d.element === e && d.type === type && d.isProperty === isProperty, old = list.findIndex(d => mine(d) && (isProperty || d.value === f));
   if (f.k === 'null' && isProperty) { if (old >= 0) list.splice(old, 1); return; }
-  if (f.k !== 'function') vm.fail(node, `This needs a function, but gets ${describe(f)}.`, 'Write () => name() or just the function name, without ().');
+  if (f.k !== 'function' && f.k !== 'attribute') vm.fail(node, `This needs a function, but gets ${describe(f)}.`, 'Write () => name() or just the function name, without ().');
   if (old < 0) list.push({ element: e, value: f, isProperty, node, type }); else if (isProperty) list[old] = { ...list[old], value: f, node };
 }
 /** After the load: gives the buttons these listeners. The click goes from the button outwards. */
 export function spreadDelegates(vm) {
   const depth = e => { let n = 0; for (let p = e; p; p = p.parent) n++; return n; };
   for (const d of [...vm.delegates].sort((a, b) => depth(b.element) - depth(a.element))) {
+    d.covers = d.type === 'click' && !isAround(vm, d.element);
+    if (d.covers) { coverWith(vm, d); continue; }
     if (d.type === 'click') for (const b of vm.page.elements) if (b.tag === 'button' && within(b, d.element)) {
       checkEvent(vm, b, 'click', d.node);
       listenersOf(vm, b, 'click').push({ value: d.value, node: d.node, type: 'click', around: d.element });
@@ -710,16 +712,40 @@ export function spreadDelegates(vm) {
     }
   }
 }
+/**
+ * A click listener on an element that is no button, without buttons inside. The compiled page lays something over such
+ * elements that can be clicked. A click hits the innermost element, so each one inside is a target of its own; the
+ * model keeps only those that react differently from what is around them.
+ */
+const USED = new Set(['a', 'label', 'summary', 'input', 'select', 'textarea', 'iframe', 'video', 'audio', 'embed', 'object', 'area']);
+const HAS_NO_INSIDE = new Set(['img', 'br', 'hr', 'wbr', 'input', 'canvas', 'progress', 'meter', 'svg', 'math', 'video', 'audio', 'iframe', 'object', 'embed', 'picture', 'select', 'textarea', 'option', 'optgroup', 'area', 'map', 'col', 'details', 'summary', 'fieldset', 'a', 'label']);
+/** Between these and their cells there is nothing to click. */
+export const TABLE_PARTS = new Set(['table', 'thead', 'tbody', 'tfoot', 'tr', 'colgroup']);
+export const canBeCovered = e => e.isHtml && !HAS_NO_INSIDE.has(e.tag) && !TABLE_PARTS.has(e.tag) && e.tag !== 'html' && e.tag !== 'body';
+const canCover = e => e.isHtml && e.tag !== 'button' && !HAS_NO_INSIDE.has(e.tag);
+function coverWith(vm, d) {
+  const e = d.element;
+  for (let p = e.parent; p; p = p.parent) if (USED.has(p.tag) || p.tag === 'button') vm.fail(d.node, `This <${e.tag}> is inside a <${p.tag}>, which has clicks of its own.`, `Listen to the <${p.tag}>, or take the <${e.tag}> out of it.`);
+  const inside = vm.page.elements.filter(x => x === e || within(x, e));
+  const used = inside.find(x => USED.has(x.tag) || x.attrs.has('contenteditable'));
+  if (used) vm.fail(d.node, `This <${e.tag}> listens to clicks, and there is a <${used.tag}> inside that has clicks of its own.`, `Put the listener on a part without the <${used.tag}>, or on a <button> next to it.`);
+  for (const x of inside) {
+    if (['script', 'style', 'template'].includes(x.tag)) continue;
+    listenersOf(vm, x, 'click').push({ value: d.value, node: d.node, type: 'click', around: e, isProperty: d.isProperty });
+    vm.page.covered.add(x);
+  }
+}
+
 /** Every place in such an element where a click does not hit a button. */
 export function besideButtons(vm) {
   const inButton = e => { for (let p = e; p; p = p.parent) if (p.tag === 'button') return true; return false; };
-  return vm.delegates.filter(d => d.type === 'click').flatMap(d => vm.page.elements.filter(e => (e === d.element || within(e, d.element)) && !inButton(e) && !['script', 'style', 'template'].includes(e.tag)).map(e => ({ ...d, target: e })));
+  return vm.delegates.filter(d => d.type === 'click' && !d.covers).flatMap(d => vm.page.elements.filter(e => (e === d.element || within(e, d.element)) && !inButton(e) && !['script', 'style', 'template'].includes(e.tag)).map(e => ({ ...d, target: e })));
 }
 
 /** element.onclick = f. There is one such place per element, and an onclick="" attribute uses it too. */
 export function setListener(vm, e, event, value, node) {
   atLoad(vm, node);
-  if (event === 'click' ? isAround(vm, e) : isAroundControls(vm, e, event)) { addDelegate(vm, e, vm.resolve(value), true, node, event); return; }
+  if (event === 'click' ? isAround(vm, e) || canCover(e) : isAroundControls(vm, e, event)) { addDelegate(vm, e, value.k === 'attribute' ? value : vm.resolve(value), true, node, event); return; }
   checkEvent(vm, e, event, node);
   const type = event;
   if (event === 'input') event = 'change';
@@ -742,7 +768,7 @@ function addListener(vm, e, args, node) {
   atLoad(vm, node);
   if (args.length > 2) checkOptions(vm, args[2], node.arguments[2]);
   let event = eventName(vm, args, node);
-  if (event === 'click' ? isAround(vm, e) : isAroundControls(vm, e, event)) { addDelegate(vm, e, vm.resolve(args[1] ?? UNDEFINED), false, node, event); return; }
+  if (event === 'click' ? isAround(vm, e) || canCover(e) : isAroundControls(vm, e, event)) { addDelegate(vm, e, vm.resolve(args[1] ?? UNDEFINED), false, node, event); return; }
   checkEvent(vm, e, event, node);
   const f = vm.resolve(args[1] ?? UNDEFINED), type = event;
   // A checkbox, radio button or list reports `input` right before `change`.
