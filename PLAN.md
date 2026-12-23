@@ -6,7 +6,7 @@
 
 **Claim we can defend.** Ordinary JavaScript in, no JavaScript out, and it remembers state between clicks. Not claimed: first compiler to CSS, inventing the memory trick, every browser, all of JavaScript.
 
-**Status of facts.** Tested results are in `docs/research/technical.md` and `docs/research/prior-art.md`. Anything marked *assumption* has not been tested.
+**Status of facts.** Tested results are in `docs/research/technical.md`. Anything marked *assumption* has not been tested.
 
 **Status, 23 December 2026: built.** Everything in Part 2 is done. Part 3 is next and belongs to the owner. What changed from this plan:
 - The cut features came back (objects, `toFixed`, `switch`, `className`, `style`, timers you can stop) after a check found that only 1 of 8 ordinary apps compiled. Clicks on any element were added. Current state: `docs/SUPPORTED.md`.
@@ -54,7 +54,7 @@ app.html -> front end -> symbolic interpreter -> expression graph -> range analy
 - Limits (split halves count separately): warn above 1,500 temporaries, refuse above 8,000. Displayed numbers are exact to +-2,000,000,000.
 - Tested in Chromium 159. Chrome and Edge are the target; Edge and real devices are unconfirmed until Gate 3. Others see a plain message, itself pure CSS.
 - Buttons stay real `<button>` elements. Focus styles are never removed.
-- Licence: MIT. Copy no x86CSS code (GPL-3.0) and no Doom code (AGPL); reading for ideas is fine. Credit Jane Ori, Lyra Rebane, Shu Ding and Patrick Brosset.
+- Licence: MIT. Copy no x86CSS code (GPL-3.0) and no Doom code (AGPL); reading for ideas is fine. Credit Jane Ori and Lyra Rebane.
 - No agent publishes, pushes, posts, or creates accounts.
 
 ## Review focus: what is most likely to bite a real person
@@ -136,7 +136,7 @@ The owner must record this in a real browser: the settings toggle is the proof, 
 ## Posts (drafts, for the owner to put in their own words)
 **X, main:** "I turned off JavaScript. My app still works. It's a normal JavaScript app, compiled to only HTML and CSS." + clip
 **X, reply 1:** link, plus "Chrome and Edge only. Turn JavaScript off and check."
-**X, reply 2:** credits: Jane Ori's CPU Hack, Lyra Rebane's x86CSS, Shu Ding's zero-js, Naelis's stateful-css.
+**X, reply 2:** credits: Jane Ori's CPU Hack, Lyra Rebane's x86CSS.
 **X, reply 3:** what does not work.
 **Hacker News:** "Show HN: Offscript – Compile small JavaScript apps to HTML and CSS". First comment: how memory works, limits, prior work, and that AI agents wrote the code under the owner's direction.
 
@@ -155,8 +155,6 @@ Avoid "I made a website where..." and any "first ever".
 | Chrome only | Yes, Chrome and Edge. The memory trick does not work in Firefox or Safari today. |
 | It's the checkbox trick | That needs one element per situation. This stores numbers and calculates new ones. |
 | Just use x86CSS | You can, by going through C and an emulated processor. This keeps your buttons and layout. |
-| stateful-css did this | It remembers clicks too, and its chess and its computer go further than our demos. There you write the rules in CSS, or Rust for its CSS computer. Here you bring an ordinary JavaScript page. |
-| zero-js did this | It compiles its own language and recalculates from inputs. This takes JavaScript and remembers. Both are worth a look. |
 | The clicking does the work | A click only says "something happened". CSS decides the move. Timers run with no click at all. |
 | AI wrote it | Yes. Every example is checked against the original JavaScript (exact count and command in the README). |
 

@@ -93,7 +93,7 @@ Drafts. Change the words until they sound like you. Each one is true as written 
 
 **Reply 2**
 
-> The trick for remembering things in CSS is not mine. It's Jane Ori's CPU Hack. Lyra Rebane's x86CSS showed that it can carry a whole program. Shu Ding's zero-js compiles its own language to CSS. Naelis's stateful-css plays chess in CSS. All worth a look.
+> The trick for remembering things in CSS is not mine. It's Jane Ori's CPU Hack. Lyra Rebane's x86CSS showed that it can carry a whole program. Both worth a look.
 
 **Reply 3**
 
@@ -111,7 +111,7 @@ Drafts. Change the words until they sound like you. Each one is true as written 
 
 > JavaScript is off in this browser. The computer still plays back.
 
-Use the accounts of the people you credit only if you have checked them. Do not say "first". Shu Ding's project came earlier, and so did x86CSS and stateful-css.
+Use the accounts of the people you credit only if you have checked them. Do not say "first": other projects run programs in CSS too.
 
 ## 4. Hacker News
 
@@ -130,7 +130,7 @@ Use the accounts of the people you credit only if you have checked them. Do not 
 3. How does it remember? (Two paused animations. A click flips a switch. One formula per variable.)
 4. What surprised you? (For example: taking a screenshot could erase the app's memory. Or: an idle frame has to stand between the two steps.)
 5. What can't it do, and in which browsers?
-6. Whose ideas does it use? (Jane Ori, Lyra Rebane, Shu Ding, Patrick Brosset. Naelis's stateful-css is related work, found after the build.)
+6. Whose ideas does it use? (Jane Ori and Lyra Rebane.)
 7. Who wrote the code? (AI agents, under your direction. Say what you decided yourself.)
 8. What do you want to hear from people?
 
@@ -145,8 +145,6 @@ For X you can adapt these. For Hacker News they are only facts to know.
 | Chrome only, like the IE days. | True. The memory trick does not work in Firefox or Safari. The page says so there. |
 | It's the checkbox trick. | That needs one control per situation. This stores numbers and calculates new ones. The calculator handles eight digits. |
 | Just use x86CSS. | You can, by way of C and an emulated processor. This keeps your buttons, layout and CSS. |
-| stateful-css did this already. | It remembers clicks too, and its [chess and its computer](https://github.com/NaelisSegal/stateful-css) go further than our demos. There you write the rules in CSS, or Rust for its CSS computer. Here you bring an ordinary JavaScript page. |
-| zero-js did this already. | It compiles its own language and works everything out from the current inputs. This takes JavaScript and remembers earlier clicks. Both are worth a look. |
 | The clicking does the work. | A click only says that something happened. CSS chooses the computer's move. Snake moves with no click at all. |
 | There is a script somewhere. | Search the source for `<script`. Better, block JavaScript yourself. |
 | The comment at the end contains JavaScript. | Yes, that is your original source, so people can remix it. A comment never runs. `--no-source` leaves it out. |
@@ -186,7 +184,7 @@ The last row matters most. For scale: the "Show HN" of x86CSS had 275 points whe
 
 ## 7. If someone ships something similar first
 
-This is the risk of waiting until January. Look once every few days: search X and Hacker News for "CSS" with "no JavaScript", and look at zero-js and stateful-css.
+This is the risk of waiting until January. Look once every few days: search X and Hacker News for "CSS" with "no JavaScript".
 
 1. Try theirs. Does it take ordinary JavaScript? Does it remember earlier clicks?
 2. If it is different, change nothing. Add it to the credits, with one fair sentence about the difference.

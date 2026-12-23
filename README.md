@@ -136,10 +136,6 @@ This is evidence, not proof. The tests compare what appears on the screen, in on
 
 - [Jane Ori](https://dev.to/janeori/expert-css-the-cpu-hack-4ddj), the CPU Hack (2023): memory in paused CSS animations. offscript depends on this idea.
 - [Lyra Rebane, x86CSS](https://lyra.horse/x86css/): an x86 processor in CSS that runs compiled C. Reading it showed that the idea carries a whole program. No code was copied.
-- [Shu Ding, zero-js](https://github.com/shuding/zero-js): compiles its own C-like language to HTML and CSS. It works everything out again from the current inputs. offscript starts from JavaScript and remembers.
-- [Naelis, stateful-css](https://github.com/NaelisSegal/stateful-css): a database, chess with a computer opponent and a small computer, in CSS that remembers clicks. You write the rules in CSS, or program its computer in Rust. offscript starts from an ordinary JavaScript page.
-- [Patrick Brosset](https://patrickbrosset.com/articles/2026-03-09-using-css-animations-as-state-machines-to-remember-focus-and-hover-states-with-css-only/): paused animations that remember focus and hover.
-- Cheng Lou, [Pretext](https://github.com/chenglou/pretext) and Handwired: inspiration for how to present something like this.
 
 Libraries: [acorn](https://github.com/acornjs/acorn) reads the JavaScript and [parse5](https://github.com/inikulin/parse5) reads the HTML.
 
