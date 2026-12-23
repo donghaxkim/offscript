@@ -24,6 +24,8 @@ function check(seed) {
     // The one refusal random programs may run into: the compiler could not prove that list[i] = [0, 0] leaves no
     // two places with the same array. That is an honest error, but it must stay rare.
     if (/ends up sharing its array/.test(e.message)) return 'refused';
+    // A listener on <body> that also reacts to cells which are no buttons, next to buttons: refused by design.
+    if (/next to its buttons would do something too/.test(e.message)) return 'by design';
     assert.fail(`${e.name} at line ${e.line}: ${e.message}\n${e.hint ?? e.stack}\n${where}`);
   }
   if (difference) { delete difference.model; assert.fail(`${JSON.stringify(difference)}\n${where}`); }
@@ -31,10 +33,11 @@ function check(seed) {
 }
 
 test(`${count} random programs behave like their JavaScript`, t => {
-  let refused = 0;
-  for (let seed = first; seed < first + count; seed++) if (check(seed) === 'refused') refused++;
-  t.diagnostic(`${count} programs from seed ${first}, ${EVENTS} events each, ${refused} refused`);
-  assert.ok(refused <= count / 500, `${refused} programs were refused`);
+  const answers = { same: 0, refused: 0, 'by design': 0 };
+  for (let seed = first; seed < first + count; seed++) answers[check(seed)]++;
+  t.diagnostic(`${count} programs from seed ${first}, ${EVENTS} events each: ${JSON.stringify(answers)}`);
+  assert.ok(answers.refused <= count / 500, `${answers.refused} programs were refused`);
+  assert.ok(answers['by design'] <= count / 50, `${answers['by design']} programs had a listener beside the buttons`);
 });
 
 // Programs that once went wrong, found by this test.
