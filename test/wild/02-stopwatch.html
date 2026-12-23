@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Stopwatch</title>
+<style>
+  body { font-family: system-ui; text-align: center; margin-top: 60px; }
+  #display { font-size: 64px; font-variant-numeric: tabular-nums; }
+  button { font-size: 18px; padding: 8px 20px; }
+</style>
+</head>
+<body>
+  <div id="display">00:00</div>
+  <button id="start">Start</button>
+  <button id="stop">Stop</button>
+  <button id="reset">Reset</button>
+  <script>
+    let seconds = 0;
+    let timer = null;
+    const display = document.getElementById('display');
+
+    function render() {
+      const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+      const s = String(seconds % 60).padStart(2, '0');
+      display.textContent = `${m}:${s}`;
+    }
+
+    document.getElementById('start').addEventListener('click', () => {
+      if (timer) return;
+      timer = setInterval(() => {
+        seconds++;
+        render();
+      }, 1000);
+    });
+
+    document.getElementById('stop').addEventListener('click', () => {
+      clearInterval(timer);
+      timer = null;
+    });
+
+    document.getElementById('reset').addEventListener('click', () => {
+      clearInterval(timer);
+      timer = null;
+      seconds = 0;
+      render();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Hangman</title>
+<style>
+  body { text-align: center; font-family: sans-serif; }
+  #word { font-size: 40px; letter-spacing: 10px; }
+  #keyboard button { width: 40px; height: 40px; margin: 2px; }
+</style>
+</head>
+<body>
+  <h1>Hangman</h1>
+  <p id="word"></p>
+  <p>Wrong guesses: <span id="wrong">0</span> / 6</p>
+  <div id="keyboard"></div>
+  <p id="status"></p>
+  <button id="again">New game</button>
+  <script>
+    const word = 'PLANET';
+    const maxWrong = 6;
+    let guessed = [];
+    let wrong = 0;
+
+    const keyboard = document.getElementById('keyboard');
+    const status = document.getElementById('status');
+
+    'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').forEach(letter => {
+      const button = document.createElement('button');
+      button.textContent = letter;
+      button.addEventListener('click', () => guess(letter, button));
+      keyboard.appendChild(button);
+    });
+
+    function guess(letter, button) {
+      if (wrong >= maxWrong || isWon()) return;
+      button.disabled = true;
+      guessed.push(letter);
+      if (!word.includes(letter)) {
+        wrong++;
+      }
+      render();
+    }
+
+    function isWon() {
+      return word.split('').every(l => guessed.includes(l));
+    }
+
+    function render() {
+      document.getElementById('word').textContent = word
+        .split('')
+        .map(l => (guessed.includes(l) ? l : '_'))
+        .join('');
+      document.getElementById('wrong').textContent = wrong;
+      if (isWon()) {
+        status.textContent = 'You win!';
+      } else if (wrong >= maxWrong) {
+        status.textContent = 'Game over! The word was ' + word;
+      } else {
+        status.textContent = '';
+      }
+    }
+
+    document.getElementById('again').addEventListener('click', () => {
+      guessed = [];
+      wrong = 0;
+      keyboard.querySelectorAll('button').forEach(b => (b.disabled = false));
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>

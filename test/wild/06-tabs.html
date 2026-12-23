@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Tabs</title>
+<style>
+  .tab-content { display: none; padding: 1rem; border: 1px solid #ccc; }
+  .tab-content.active { display: block; }
+  .tab-button.active { background: #333; color: #fff; }
+</style>
+</head>
+<body>
+  <div class="tabs">
+    <button class="tab-button active" data-tab="overview">Overview</button>
+    <button class="tab-button" data-tab="specs">Specs</button>
+    <button class="tab-button" data-tab="reviews">Reviews</button>
+  </div>
+  <div id="overview" class="tab-content active">A sturdy little kettle.</div>
+  <div id="specs" class="tab-content">1.7 litres, 2200 watts.</div>
+  <div id="reviews" class="tab-content">"Boils water. Five stars."</div>
+  <script>
+    const tabButtons = document.querySelectorAll('.tab-button');
+    const tabContents = document.querySelectorAll('.tab-content');
+
+    tabButtons.forEach(button => {
+      button.addEventListener('click', () => {
+        const tabId = button.getAttribute('data-tab');
+
+        tabButtons.forEach(btn => btn.classList.remove('active'));
+        tabContents.forEach(content => content.classList.remove('active'));
+
+        button.classList.add('active');
+        document.getElementById(tabId).classList.add('active');
+      });
+    });
+  </script>
+</body>
+</html>

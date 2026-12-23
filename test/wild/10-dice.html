@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Dice roller</title>
+<style>
+  body { text-align: center; font-family: sans-serif; }
+  .die { font-size: 80px; }
+</style>
+</head>
+<body>
+  <h1>Roll the dice</h1>
+  <span class="die" id="die1">⚀</span>
+  <span class="die" id="die2">⚀</span>
+  <p id="total">Total: 2</p>
+  <button id="roll">Roll</button>
+  <p>Rolls: <span id="count">0</span>, doubles: <span id="doubles">0</span></p>
+  <script>
+    const faces = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
+    let count = 0;
+    let doubles = 0;
+
+    function rollDie() {
+      return Math.floor(Math.random() * 6) + 1;
+    }
+
+    document.getElementById('roll').addEventListener('click', () => {
+      const a = rollDie();
+      const b = rollDie();
+      document.getElementById('die1').textContent = faces[a - 1];
+      document.getElementById('die2').textContent = faces[b - 1];
+      document.getElementById('total').textContent = 'Total: ' + (a + b);
+      count++;
+      if (a === b) doubles++;
+      document.getElementById('count').textContent = count;
+      document.getElementById('doubles').textContent = doubles;
+    });
+  </script>
+</body>
+</html>

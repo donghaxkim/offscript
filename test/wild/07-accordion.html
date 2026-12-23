@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>FAQ</title>
+<style>
+  .panel { display: none; padding: 0 1rem; }
+  .header { width: 100%; text-align: left; padding: 1rem; }
+  .header.open { background: #eef; }
+</style>
+</head>
+<body>
+  <h1>Frequently asked questions</h1>
+  <div class="accordion">
+    <button class="header">How long does delivery take?</button>
+    <div class="panel"><p>Three to five working days.</p></div>
+    <button class="header">Can I return an item?</button>
+    <div class="panel"><p>Yes, within 30 days.</p></div>
+    <button class="header">Do you ship abroad?</button>
+    <div class="panel"><p>We ship to most of Europe.</p></div>
+  </div>
+  <script>
+    const headers = document.getElementsByClassName('header');
+    for (let i = 0; i < headers.length; i++) {
+      headers[i].addEventListener('click', function () {
+        this.classList.toggle('open');
+        const panel = this.nextElementSibling;
+        if (panel.style.display === 'block') {
+          panel.style.display = 'none';
+        } else {
+          panel.style.display = 'block';
+        }
+      });
+    }
+  </script>
+</body>
+</html>

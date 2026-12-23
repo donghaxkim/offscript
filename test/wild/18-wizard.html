@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Book a table</title>
+<style>
+  .step { display: none; }
+  .step.active { display: block; }
+  .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #ccc; }
+  .dot.done { background: teal; }
+</style>
+</head>
+<body>
+  <h1>Book a table</h1>
+  <div><span class="dot"></span> <span class="dot"></span> <span class="dot"></span></div>
+
+  <div class="step">
+    <h2>How many people?</h2>
+    <button id="fewer">-</button> <span id="people">2</span> <button id="more">+</button>
+  </div>
+  <div class="step">
+    <h2>When?</h2>
+    <label><input type="radio" name="time" value="18:00" checked> 18:00</label>
+    <label><input type="radio" name="time" value="19:30"> 19:30</label>
+    <label><input type="radio" name="time" value="21:00"> 21:00</label>
+  </div>
+  <div class="step">
+    <h2>All good?</h2>
+    <p id="review"></p>
+  </div>
+
+  <button id="prev">Back</button>
+  <button id="next">Next</button>
+
+  <script>
+    const steps = document.querySelectorAll('.step');
+    const dots = document.querySelectorAll('.dot');
+    const prevBtn = document.getElementById('prev');
+    const nextBtn = document.getElementById('next');
+    const booking = { people: 2, time: '18:00' };
+    let currentStep = 0;
+
+    function showStep(n) {
+      steps.forEach((step, i) => step.classList.toggle('active', i === n));
+      dots.forEach((dot, i) => dot.classList.toggle('done', i <= n));
+      prevBtn.disabled = n === 0;
+      nextBtn.textContent = n === steps.length - 1 ? 'Confirm' : 'Next';
+      document.getElementById('people').textContent = booking.people;
+      document.getElementById('review').textContent =
+        `Table for ${booking.people} at ${booking.time}`;
+    }
+
+    document.getElementById('more').addEventListener('click', () => {
+      if (booking.people < 8) booking.people += 1;
+      showStep(currentStep);
+    });
+    document.getElementById('fewer').addEventListener('click', () => {
+      if (booking.people > 1) booking.people -= 1;
+      showStep(currentStep);
+    });
+
+    document.querySelectorAll('input[name="time"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        booking.time = radio.value;
+      });
+    });
+
+    nextBtn.addEventListener('click', () => {
+      if (currentStep < steps.length - 1) {
+        currentStep++;
+        showStep(currentStep);
+      } else {
+        document.querySelector('h1').textContent = 'See you soon!';
+      }
+    });
+    prevBtn.addEventListener('click', () => {
+      if (currentStep > 0) {
+        currentStep--;
+        showStep(currentStep);
+      }
+    });
+
+    showStep(0);
+  </script>
+</body>
+</html>

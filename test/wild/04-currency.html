@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Currency converter</title>
+<style>
+  body { font-family: sans-serif; text-align: center; }
+  button.active { background: #246; color: white; }
+</style>
+</head>
+<body>
+  <h1>How much is it?</h1>
+  <p>Amount: $<span id="amount">10</span></p>
+  <button data-step="-10">-10</button>
+  <button data-step="-1">-1</button>
+  <button data-step="1">+1</button>
+  <button data-step="10">+10</button>
+  <p>
+    <button class="cur active" data-cur="EUR">Euro</button>
+    <button class="cur" data-cur="GBP">Pound</button>
+    <button class="cur" data-cur="JPY">Yen</button>
+  </p>
+  <h2 id="result"></h2>
+  <script>
+    const rates = { EUR: 0.92, GBP: 0.79, JPY: 151.5 };
+    const symbols = { EUR: '€', GBP: '£', JPY: '¥' };
+    let amount = 10;
+    let currency = 'EUR';
+
+    function render() {
+      document.getElementById('amount').textContent = amount;
+      const converted = amount * rates[currency];
+      document.getElementById('result').textContent = symbols[currency] + converted.toFixed(2);
+    }
+
+    document.querySelectorAll('[data-step]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        amount = Math.max(0, Math.min(500, amount + parseInt(btn.dataset.step)));
+        render();
+      });
+    });
+
+    document.querySelectorAll('.cur').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelector('.cur.active').classList.remove('active');
+        btn.classList.add('active');
+        currency = btn.dataset.cur;
+        render();
+      });
+    });
+
+    render();
+  </script>
+</body>
+</html>

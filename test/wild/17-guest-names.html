@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Guest list</title>
+<style>
+  body { font-family: sans-serif; max-width: 400px; margin: 2rem auto; }
+  li { display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+  <h1>Guest list</h1>
+  <form id="form">
+    <input id="name" placeholder="Name" required>
+    <button type="submit">Add</button>
+  </form>
+  <ul id="guests"></ul>
+  <p id="total">No guests yet</p>
+  <script>
+    const form = document.getElementById('form');
+    const input = document.getElementById('name');
+    const list = document.getElementById('guests');
+    let guests = [];
+
+    function render() {
+      list.innerHTML = '';
+      guests.forEach((guest, i) => {
+        const li = document.createElement('li');
+        li.textContent = guest;
+        const remove = document.createElement('button');
+        remove.textContent = 'x';
+        remove.addEventListener('click', () => {
+          guests.splice(i, 1);
+          render();
+        });
+        li.appendChild(remove);
+        list.appendChild(li);
+      });
+      document.getElementById('total').textContent =
+        guests.length === 0 ? 'No guests yet' : `${guests.length} coming`;
+    }
+
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      guests.push(input.value.trim());
+      input.value = '';
+      render();
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pomodoro</title>
+<style>
+  body { font-family: sans-serif; text-align: center; transition: background .3s; }
+  body.break { background: #cfe8cf; }
+  #time { font-size: 72px; }
+</style>
+</head>
+<body>
+  <h1 id="mode">Focus</h1>
+  <div id="time">25:00</div>
+  <button id="toggle">Start</button>
+  <button id="reset">Reset</button>
+  <p>Sessions finished: <span id="sessions">0</span></p>
+  <script>
+    const WORK = 25 * 60;
+    const BREAK = 5 * 60;
+
+    const state = {
+      remaining: WORK,
+      onBreak: false,
+      sessions: 0,
+      intervalId: null
+    };
+
+    const timeEl = document.getElementById('time');
+    const modeEl = document.getElementById('mode');
+    const toggleBtn = document.getElementById('toggle');
+
+    function formatTime(total) {
+      const minutes = Math.floor(total / 60);
+      const seconds = total % 60;
+      return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+    }
+
+    function render() {
+      timeEl.textContent = formatTime(state.remaining);
+      modeEl.textContent = state.onBreak ? 'Break' : 'Focus';
+      document.body.classList.toggle('break', state.onBreak);
+      toggleBtn.textContent = state.intervalId ? 'Pause' : 'Start';
+      document.getElementById('sessions').textContent = state.sessions;
+    }
+
+    function tick() {
+      state.remaining--;
+      if (state.remaining < 0) {
+        if (!state.onBreak) state.sessions++;
+        state.onBreak = !state.onBreak;
+        state.remaining = state.onBreak ? BREAK : WORK;
+      }
+      render();
+    }
+
+    toggleBtn.addEventListener('click', () => {
+      if (state.intervalId) {
+        clearInterval(state.intervalId);
+        state.intervalId = null;
+      } else {
+        state.intervalId = setInterval(tick, 1000);
+      }
+      render();
+    });
+
+    document.getElementById('reset').addEventListener('click', () => {
+      clearInterval(state.intervalId);
+      state.intervalId = null;
+      state.onBreak = false;
+      state.remaining = WORK;
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>

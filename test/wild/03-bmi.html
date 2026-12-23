@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>BMI calculator</title>
+<style>
+  body { font-family: sans-serif; max-width: 400px; margin: 2rem auto; }
+  label { display: block; margin-top: 1rem; }
+  input { width: 100%; }
+  .low { color: steelblue; } .ok { color: green; } .high { color: crimson; }
+</style>
+</head>
+<body>
+  <h1>BMI</h1>
+  <label>Height: <span id="heightValue">170</span> cm
+    <input type="range" id="height" min="140" max="210" value="170">
+  </label>
+  <label>Weight: <span id="weightValue">70</span> kg
+    <input type="range" id="weight" min="40" max="150" value="70">
+  </label>
+  <h2>Your BMI is <span id="bmi">24.2</span></h2>
+  <p id="category" class="ok">Healthy weight</p>
+  <script>
+    const height = document.getElementById('height');
+    const weight = document.getElementById('weight');
+    const category = document.getElementById('category');
+
+    function update() {
+      const h = Number(height.value) / 100;
+      const w = Number(weight.value);
+      const bmi = w / (h * h);
+
+      document.getElementById('heightValue').textContent = height.value;
+      document.getElementById('weightValue').textContent = weight.value;
+      document.getElementById('bmi').textContent = bmi.toFixed(1);
+
+      if (bmi < 18.5) {
+        category.textContent = 'Underweight';
+        category.className = 'low';
+      } else if (bmi < 25) {
+        category.textContent = 'Healthy weight';
+        category.className = 'ok';
+      } else {
+        category.textContent = 'Overweight';
+        category.className = 'high';
+      }
+    }
+
+    height.addEventListener('input', update);
+    weight.addEventListener('input', update);
+    update();
+  </script>
+</body>
+</html>

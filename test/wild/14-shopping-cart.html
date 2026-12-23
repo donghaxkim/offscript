@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Coffee order</title>
+<style>
+  body { font-family: sans-serif; max-width: 420px; margin: 2rem auto; }
+  .row { display: flex; justify-content: space-between; margin: 8px 0; }
+</style>
+</head>
+<body>
+  <h1>Your order</h1>
+  <div id="products"></div>
+  <hr>
+  <div class="row"><span>Subtotal</span><span id="subtotal"></span></div>
+  <div class="row"><span>Tax (10%)</span><span id="tax"></span></div>
+  <div class="row"><strong>Total</strong><strong id="total"></strong></div>
+  <button id="empty">Empty cart</button>
+  <script>
+    const products = [
+      { id: 'espresso', name: 'Espresso', price: 2.5, qty: 0 },
+      { id: 'latte', name: 'Latte', price: 3.75, qty: 0 },
+      { id: 'muffin', name: 'Blueberry muffin', price: 2.95, qty: 0 }
+    ];
+
+    const container = document.getElementById('products');
+    container.innerHTML = products.map(p => `
+      <div class="row">
+        <span>${p.name} ($${p.price.toFixed(2)})</span>
+        <span>
+          <button class="minus" data-id="${p.id}">−</button>
+          <span id="qty-${p.id}">0</span>
+          <button class="plus" data-id="${p.id}">+</button>
+        </span>
+      </div>
+    `).join('');
+
+    function updateCart() {
+      const subtotal = products.reduce((sum, p) => sum + p.price * p.qty, 0);
+      const tax = subtotal * 0.1;
+      products.forEach(p => {
+        document.getElementById(`qty-${p.id}`).textContent = p.qty;
+      });
+      document.getElementById('subtotal').textContent = '$' + subtotal.toFixed(2);
+      document.getElementById('tax').textContent = '$' + tax.toFixed(2);
+      document.getElementById('total').textContent = '$' + (subtotal + tax).toFixed(2);
+    }
+
+    document.querySelectorAll('.plus').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const product = products.find(p => p.id === btn.dataset.id);
+        if (product.qty < 9) product.qty++;
+        updateCart();
+      });
+    });
+
+    document.querySelectorAll('.minus').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const product = products.find(p => p.id === btn.dataset.id);
+        if (product.qty > 0) product.qty--;
+        updateCart();
+      });
+    });
+
+    document.getElementById('empty').addEventListener('click', () => {
+      products.forEach(p => { p.qty = 0; });
+      updateCart();
+    });
+
+    updateCart();
+  </script>
+</body>
+</html>

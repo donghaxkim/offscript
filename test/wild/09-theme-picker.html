@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Theme picker</title>
+<style>
+  .card { padding: 2rem; border-radius: 12px; }
+  .theme-light { background: #fff; color: #222; }
+  .theme-dark { background: #222; color: #eee; }
+  .theme-ocean { background: #036; color: #cef; }
+  .theme-forest { background: #253; color: #dfd; }
+</style>
+</head>
+<body>
+  <div class="card theme-light" id="card">
+    <h1>Pick a theme</h1>
+    <p>Current theme: <strong id="name">Light</strong></p>
+    <select id="theme">
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+      <option value="ocean">Ocean</option>
+      <option value="forest">Forest</option>
+    </select>
+    <label><input type="checkbox" id="big"> Large text</label>
+  </div>
+  <script>
+    const card = document.getElementById('card');
+    const select = document.getElementById('theme');
+    const big = document.getElementById('big');
+    const names = { light: 'Light', dark: 'Dark', ocean: 'Ocean', forest: 'Forest' };
+
+    select.addEventListener('change', () => {
+      const theme = select.value;
+      card.className = 'card theme-' + theme;
+      document.getElementById('name').textContent = names[theme];
+    });
+
+    big.addEventListener('change', () => {
+      card.style.fontSize = big.checked ? '24px' : '16px';
+    });
+  </script>
+</body>
+</html>

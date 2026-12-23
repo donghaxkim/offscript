@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Traffic light</title>
+<style>
+  .box { width: 100px; background: #222; padding: 15px; border-radius: 12px; }
+  .light { width: 100px; height: 100px; border-radius: 50%; background: #444; margin: 8px 0; }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="light" id="red"></div>
+    <div class="light" id="yellow"></div>
+    <div class="light" id="green"></div>
+  </div>
+  <p id="label"></p>
+  <button id="next">Next</button>
+  <button id="auto">Auto</button>
+  <script>
+    const lights = ['red', 'green', 'yellow'];
+    const messages = { red: 'Stop', green: 'Go', yellow: 'Slow down' };
+    let index = 0;
+    let interval;
+
+    function show() {
+      lights.forEach(color => {
+        document.getElementById(color).style.backgroundColor = '#444';
+      });
+      const active = lights[index];
+      document.getElementById(active).style.backgroundColor = active;
+      document.getElementById('label').textContent = messages[active];
+    }
+
+    function next() {
+      index = (index + 1) % lights.length;
+      show();
+    }
+
+    document.getElementById('next').onclick = next;
+    document.getElementById('auto').onclick = function () {
+      if (interval) {
+        clearInterval(interval);
+        interval = undefined;
+        this.textContent = 'Auto';
+      } else {
+        interval = setInterval(next, 2000);
+        this.textContent = 'Stop auto';
+      }
+    };
+
+    show();
+  </script>
+</body>
+</html>

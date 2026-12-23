@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Light dimmer</title>
+<style>
+  body { font-family: sans-serif; text-align: center; background: #111; color: #eee; }
+  #bulb { font-size: 120px; opacity: 0.5; }
+</style>
+</head>
+<body>
+  <div id="bulb">💡</div>
+  <input type="range" id="slider" min="0" max="100" step="10" value="50">
+  <p id="level">50%</p>
+  <button id="power">Turn off</button>
+  <script>
+    const bulb = document.getElementById('bulb');
+    const slider = document.getElementById('slider');
+    const level = document.getElementById('level');
+    const power = document.getElementById('power');
+    let isOn = true;
+
+    function update() {
+      const brightness = isOn ? slider.value : 0;
+      bulb.style.opacity = brightness / 100;
+      level.textContent = brightness + '%';
+      power.textContent = isOn ? 'Turn off' : 'Turn on';
+    }
+
+    slider.addEventListener('input', update);
+    power.addEventListener('click', () => {
+      isOn = !isOn;
+      update();
+    });
+  </script>
+</body>
+</html>

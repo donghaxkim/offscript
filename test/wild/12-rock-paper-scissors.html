@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Rock Paper Scissors</title>
+<style>
+  body { font-family: sans-serif; text-align: center; }
+  .win { color: green; } .lose { color: red; } .draw { color: gray; }
+</style>
+</head>
+<body>
+  <h1>Rock Paper Scissors</h1>
+  <div id="choices">
+    <button data-choice="rock">🪨 Rock</button>
+    <button data-choice="paper">📄 Paper</button>
+    <button data-choice="scissors">✂️ Scissors</button>
+  </div>
+  <p id="outcome">Make your move</p>
+  <p>You <span id="you">0</span> : <span id="cpu">0</span> Computer</p>
+  <script>
+    const choices = ['rock', 'paper', 'scissors'];
+    const beats = { rock: 'scissors', paper: 'rock', scissors: 'paper' };
+    const score = { you: 0, cpu: 0 };
+    const outcome = document.getElementById('outcome');
+
+    function getResult(player, computer) {
+      if (player === computer) return 'draw';
+      return beats[player] === computer ? 'win' : 'lose';
+    }
+
+    function play(player) {
+      const computer = choices[Math.floor(Math.random() * choices.length)];
+      const result = getResult(player, computer);
+
+      switch (result) {
+        case 'win':
+          score.you++;
+          outcome.textContent = `You win! ${player} beats ${computer}`;
+          break;
+        case 'lose':
+          score.cpu++;
+          outcome.textContent = `You lose! ${computer} beats ${player}`;
+          break;
+        default:
+          outcome.textContent = `Draw! You both chose ${player}`;
+      }
+
+      outcome.className = result;
+      document.getElementById('you').textContent = score.you;
+      document.getElementById('cpu').textContent = score.cpu;
+    }
+
+    document.querySelectorAll('#choices button').forEach(button => {
+      button.addEventListener('click', () => play(button.dataset.choice));
+    });
+  </script>
+</body>
+</html>
