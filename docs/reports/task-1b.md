@@ -26,13 +26,13 @@ All numbers are from runs on this machine (Node 22, Chromium 159).
 | Extra sweep, seeds 30,000 to 40,999 and 50,000 to 60,999 | 22,000 programs, 0 different, 11 refused with an error |
 | Sweep before that, seeds 30,000 to 35,999 | found 1 real mismatch (see surprise 9), fixed before the sweep above |
 | Fixtures `total`, `calc`, `ttt` | 300 random events each, the same, no warnings, unchanged files |
-| Six files in `examples/` | 300 random events each, the same, no warnings, only program variables in the state |
+| Six files in `examples/` | 300 random events each, the same, no warnings, only program variables (and the random seed) in the state |
 | CSS: 24 hand-written style sheets, each in 64 class combinations | same computed style as with real classes, in Chromium |
 | CSS: 300 random style sheets | 282 the same in all 64 combinations, 18 refused with an error |
 
-Of the 11 refusals in the sweep, 10 were "ends up sharing its array" and 1 was a wrong "can be undefined" on a path that never happens. The second is fixed; the sweep was not repeated after that, but the 2,000 in the test were.
+Of the 11 refusals in the sweep, 10 were "ends up sharing its array" and 1 was a wrong "can be undefined" on a path that never happens. The second is fixed; the 2,000 in the test and a new sweep (seeds 70,000 to 74,999: 0 different, 1 refused) ran after that.
 
-**Do the tests catch bugs?** Ten bugs were planted, one at a time. The fuzz test caught 7, usually within the first 15 programs. `+=` reading its old value too late was missed by the fuzz test and is now caught by a named test. Two were not real tests: one was a control without a bug, and one is surprise 8.
+**Do the tests catch bugs?** Nine bugs were planted, one at a time, plus one control without a bug (which passed). The fuzz test caught 7, six of them within the first 14 programs. It missed `+=` reading its old value too late, which a named test now catches. One is caught by nothing: surprise 8.
 
 Sizes: `ttt` 11 states and 525 formulas; 8x8 snake 73 values and 1,261 formulas; memory 977 formulas. Compile time of the front end 0.01 to 0.5 s on a quiet machine.
 
@@ -86,7 +86,7 @@ Division or `%` by something that can be 0; an array index that can be outside w
 7. A discarded idea: comparing a view's formula with the page after every handler. An early `return` puts the `if` in another place in the formula, so equal things look different. The flags do not have this problem.
 8. The planted bug "variables of different buttons are shown as one" was not caught by the tests. That guard is probably only needed when one handler changes such a variable through another closure and then reads it.
 9. The most interesting one, 1 program in 6,000. A view was examined with a variable that is always `null` between events, and looked harmless. Halfway through one event the variable was not null, and then the view changed the very numbers it had just shown. The page kept the old numbers; ours showed the new ones. Now a view only counts as fresh if nothing it reads changed since it *started*, not since it ended.
-10. The back end needed minutes for `ttt` when it first met the real models. That was being fixed in `ranges.js` at the time of writing; in the shared tree it now takes half a second.
+10. The back end did not finish `ttt` within 60 seconds when it first met the real models. That was being fixed in `ranges.js` at the time of writing; in the shared tree it now takes half a second.
 
 ## Doubts
 - Another agent was already editing `src/classes.js` and `src/interp/library.js` for task 1c while this report was written. Those edits (a configurable `key`, the `form` attribute check) are theirs and are not in my commits.
