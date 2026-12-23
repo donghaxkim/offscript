@@ -104,7 +104,7 @@ The compiler adds `type="button"` to buttons, so `button:not([type]) { backgroun
 - One of the 99,991 states of the random generator maps to itself: `Math.random()` would then repeat forever. The rest fall into 10 cycles of 9,999.
 - `"\0"` in a text shows as U+FFFD.
 - `dataset.constructor` gives an empty text; the original shows a function.
-- Tarball: the README links to `docs/`, `examples/` and `JOURNEY.md`, which are not packed, and `package.json` has no `repository`. Those links would be dead on npm.
+- Tarball: the README links to `docs/` and `examples/`, which are not packed, and `package.json` has no `repository`. Those links would be dead on npm.
 - Personal paths: none in the tarball or in `site/dist`. In the repository, which will be public: `/home/claude/...` in PLAN.md, `docs/research/technical.md` and `docs/reviews/plan-review.md`; `/opt/npm-tools` in PLAN.md and `test/browser.js`; `/tmp/brw` in several reports and `launch/footage/record.js`.
 - Opening a shared playground link renders its page at once. Scripts are blocked, but by design its images and CSS can still load from elsewhere. Not tested.
 

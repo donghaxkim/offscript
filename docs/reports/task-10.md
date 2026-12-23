@@ -19,7 +19,7 @@ Every fix has a test that failed before it.
 | Random numbers that repeat | start 74,483 leads to itself | that start is replaced |
 | Pages in `data:` addresses, `javascript:` in a refresh or an SVG animation | not looked at | refused |
 | `"\0"` | CSS cannot show it | warning |
-| npm package | | has the documents, examples and picture that the README links to, tested. `JOURNEY.md` is left out, so that link is dead on npm until `repository` is set. |
+| npm package | | has the documents, examples and picture that the README links to, tested. |
 | Paths of this machine | | gone from code and documents; some reports still mention `/tmp`. `test/browser.js` now reads **`OFFSCRIPT_PLAYWRIGHT`** instead of `/opt/...`: set it when Playwright is not installed in the project. |
 
 **Compile time.** Range analysis worked everything out again when one counter grew. It now follows exactly what depends on it. First compile in a process: tic-tac-toe 2.1 to 0.75 s, memory 0.45 to 0.3 s. Snake stays at 1.0 to 1.4 s: there everything depends on everything. The check for large numbers costs the calculator 0.15 s.
@@ -68,4 +68,4 @@ Chromium 159, 23 December 2026, `PLAYWRIGHT_BROWSERS_PATH` and `OFFSCRIPT_PLAYWR
 - The warning for large numbers can miss growth that needs a long, special order of events, or that is slower than 20,000 events.
 - `:active` rules of the page may now show on a disabled button while it is pressed. Not compared.
 - The page's own endless animations are compared standing still, at their start.
-- `repository` in `package.json` is for the owner, and with it the link to `JOURNEY.md` on npm.
+- `repository` in `package.json` is for the owner.

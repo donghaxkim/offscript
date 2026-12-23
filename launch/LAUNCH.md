@@ -22,7 +22,7 @@ Lines marked *(assumption)* are guesses that nobody checked.
 - [ ] Read [How it works](../docs/HOW-IT-WORKS.md). Close it. Explain in your own words, out loud, how CSS remembers a number. This is Gate 4, and it decides about Hacker News.
 - [ ] Check the name "offscript" for trademarks. It was free on npm on 23 December 2026. Nothing else was checked.
 - [ ] Decide who the copyright line in `LICENSE` should name. It now says "offscript contributors".
-- [ ] Create the GitHub repository and push. Read `JOURNEY.md` first: it becomes public too.
+- [ ] Create the GitHub repository and push.
 - [ ] Fill in `REPO` and `SITE` at the top of `site/build.js`. Run `npm run build:site`. Put `site/dist/` on a web host.
 - [ ] Open the site from another device. Click every link in the README and on the site. The links to GitHub projects could not be opened from the machine that built this.
 - [ ] Optional: publish to npm. Then change "not on npm yet" in the README. The launch does not need it.
@@ -101,7 +101,7 @@ Drafts. Change the words until they sound like you. Each one is true as written 
 
 **Reply 4**
 
-> AI agents wrote the code. I had the idea and directed it. The notebook they kept is in the repo, including what went wrong: [link to JOURNEY.md]
+> AI agents wrote the code. I had the idea and directed it.
 
 **Reply 5**
 
@@ -151,7 +151,7 @@ For X you can adapt these. For Hacker News they are only facts to know.
 | There is a script somewhere. | Search the source for `<script`. Better, block JavaScript yourself. |
 | The comment at the end contains JavaScript. | Yes, that is your original source, so people can remix it. A comment never runs. `--no-source` leaves it out. |
 | It drops my fast clicks. | It can. Two quick presses on the same button cancel out, and on a slow computer the gap grows. The README has the numbers. |
-| AI wrote it. | Yes. The notebook shows how, with the mistakes. The README says how it is tested, with numbers and commands. |
+| AI wrote it. | Yes. The README says how it is tested, with numbers and commands. |
 | How do you know it's correct? | The original and the compiled page get the same random events and are compared after each one. That is evidence, not proof. If you find a difference, send the page. |
 | 72 KB for tic-tac-toe! | Yes, 11 KB compressed. It costs size. |
 | It's bad for accessibility. | Buttons stay real buttons, and Enter and Space work. A screen reader may say "expanded", and none has been tested. Don't use it where that matters. |
@@ -180,9 +180,9 @@ If you do not know the answer, say so.
 
 The last row matters most. For scale: the "Show HN" of x86CSS had 275 points when it was looked up in December 2026.
 
-**If it stays quiet:** leave it a week. Then write down the most interesting problem from `JOURNEY.md` as a post of its own. Do not post the same link again and again.
+**If it stays quiet:** leave it a week. Then write down the most interesting problem from the build as a post of its own. Do not post the same link again and again.
 
-**After that:** turn the journey into an article, and let the list of refused code decide the next feature.
+**After that:** write an article about the build, and let the list of refused code decide the next feature.
 
 ## 7. If someone ships something similar first
 

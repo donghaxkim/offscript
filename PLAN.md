@@ -23,7 +23,6 @@
 3. A website: a landing page that itself contains no JavaScript, plus a playground (the one page that needs JavaScript, because it runs the compiler).
 4. README, supported-features page, how-it-works page.
 5. Launch kit: footage, post drafts, objection answers.
-6. `JOURNEY.md`.
 
 ## How it works
 ```
@@ -159,7 +158,7 @@ Avoid "I made a website where..." and any "first ever".
 | stateful-css did this | It remembers clicks too, and its chess and its computer go further than our demos. There you write the rules in CSS, or Rust for its CSS computer. Here you bring an ordinary JavaScript page. |
 | zero-js did this | It compiles its own language and recalculates from inputs. This takes JavaScript and remembers. Both are worth a look. |
 | The clicking does the work | A click only says "something happened". CSS decides the move. Timers run with no click at all. |
-| AI wrote it | Yes, and the notebook shows how, mistakes included. Every example is checked against the original JavaScript (exact count and command in the README). |
+| AI wrote it | Yes. Every example is checked against the original JavaScript (exact count and command in the README). |
 
 **Gate 4, before Hacker News.** Show HN expects you to be able to discuss the work. Read `docs/HOW-IT-WORKS.md`, then explain in your own words how CSS remembers a number. If that is not comfortable yet, launch on X only.
 
@@ -174,7 +173,7 @@ These are targets I set, not forecasts. The last row matters most: remixes are w
 
 **The invitation.** Every post ends the same way: *paste your own small app and see if it survives.* We found no other project that offers that for ordinary JavaScript.
 
-**First 48 hours:** answer every bug report, fix the easy ones the same day, repost the best remix. **After:** publish the journey as an article; next features by demand.
+**First 48 hours:** answer every bug report, fix the easy ones the same day, repost the best remix. **After:** write an article about the build; next features by demand.
 
 ## Only the owner can do these
 Create the GitHub repository and npm package, choose the domain, check the name for trademarks, record the settings toggle, test on real devices, and post.

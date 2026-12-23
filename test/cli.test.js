@@ -32,7 +32,7 @@ test('the npm package has everything that its documents link to', () => {
     assert.ok(files.has(name), name);
     for (const [, link] of readFileSync(path.join(root, name), 'utf8').matchAll(/\]\((?!https?:|#)([^)#]+)[^)]*\)/g)) {
       const target = path.posix.join(path.posix.dirname(name), link);
-      if (target !== 'JOURNEY.md') assert.ok(files.has(target), `${name} links to ${target}`);
+      assert.ok(files.has(target), `${name} links to ${target}`);
     }
   }
 });
