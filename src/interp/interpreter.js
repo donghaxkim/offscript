@@ -19,12 +19,12 @@ export class CannotShare extends Error {}
 const UNSUPPORTED_STATEMENTS = {
   TryStatement: ['`try` is not supported.', 'Remove it: nothing here can throw.'],
   ThrowStatement: ['`throw` is not supported.', 'Use return.'],
-  ClassDeclaration: ['Classes are not supported.', 'Use variables and functions.'],
+  ClassDeclaration: ['Classes are not supported.', 'Use an object with functions in it: const game = { n: 0, add() { this.n++; } };'],
   WithStatement: ['`with` is not supported.', 'Write the names in full.'],
   DebuggerStatement: ['`debugger` is not supported.', 'Remove it.'],
 };
 const UNSUPPORTED_EXPRESSIONS = {
-  ClassExpression: ['Classes are not supported.', 'Use variables and functions.'],
+  ClassExpression: ['Classes are not supported.', 'Use an object with functions in it: const game = { n: 0, add() { this.n++; } };'],
   AwaitExpression: ['`await` is not supported.', 'Use setInterval for things that take time.'],
   YieldExpression: ['Generators are not supported.', 'Use an ordinary function.'],
   RegExpLiteral: ['Regular expressions are not supported.', 'Compare whole texts with ===.'],
@@ -46,12 +46,15 @@ const HINTS_FOR_GLOBALS = {
   sessionStorage: 'Nothing can be saved between visits without JavaScript.',
   fetch: 'Put the data in the page.', Date: 'The time is not available without JavaScript.',
   Infinity: 'Use a large number such as 999999.', NaN: 'Use a special number such as -1.',
-  Map: 'Use arrays.', Set: 'Use an array of true/false.', JSON: 'To copy an object, write { ...object }. For an array, [...list].', Promise: 'Use setInterval for things that take time.',
+  Map: 'Use an object that has all its keys from the start: { a: 1, b: 2 }.', Set: 'Use an array of true/false.', JSON: 'To copy an object, write { ...object }. For an array, [...list].', Promise: 'Use setInterval for things that take time.',
+  navigator: 'The page cannot ask what it runs on.', getComputedStyle: 'Keep the value in a variable.',
   event: 'Name it as the parameter of the handler: (event) => ...',
 };
 /** `var name` at the top level is really window.name, which turns everything into text. */
 const WINDOW_VARIABLES = new Set(['name', 'status', 'closed', 'length', 'frames', 'self', 'parent', 'opener', 'origin', 'event', 'history', 'navigator', 'screen', 'external', 'scrollX', 'scrollY', 'innerWidth', 'innerHeight', 'outerWidth', 'outerHeight', 'screenX', 'screenY', 'screenLeft', 'screenTop', 'locationbar', 'menubar', 'personalbar', 'scrollbars', 'statusbar', 'toolbar', 'defaultStatus', 'defaultstatus']);
 const UNCHANGEABLE_WINDOW_NAMES = new Set(['window', 'document', 'location', 'top', 'undefined', 'NaN', 'Infinity']);
+
+export const hintForGlobal = name => (Object.hasOwn(HINTS_FOR_GLOBALS, name) ? HINTS_FOR_GLOBALS[name] : null);
 
 export class Interpreter extends Machine {
   constructor(page) {

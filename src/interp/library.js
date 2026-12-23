@@ -1,6 +1,7 @@
 // What the browser gives a program: document, elements, arrays, Math, timers. Anything not listed here is an error.
 import { isConst } from '../graph.js';
 import { textOf, walk } from '../frontend.js';
+import { hintForGlobal } from './interpreter.js';
 import { isPlainInteger } from './machine.js';
 import { REFLECTED, append, clear, createElement, createFragment, isBuilding, isOpen, readHtml, writeAttribute, writeClasses, writeHtml, writePlainText, writeStyleText } from './build.js';
 import { MOST_DIGITS, toFixedText } from './numbers.js';
@@ -270,7 +271,7 @@ function objectFunction(vm, name, args, node) {
 
 /** An array can still get longer in the same stretch of code that made it, before anything unknown happens. */
 const canGrow = (vm, array) => !array.isList && array.branch === vm.branches.at(-1) && array.permanent === vm.loading;
-const failGrow = (vm, node) => vm.fail(node, 'This changes the length of an array, which must stay fixed.', 'Make the array full-size at the start, and count in a variable how much of it is used.');
+const failGrow = (vm, node) => vm.fail(node, 'This changes the length of an array, which must stay fixed.', 'Make the array full-size at the start, and count in a variable how much of it is used: list[count] = x; count++;');
 
 export function writeMember(vm, object, key, value, target, node) {
   vm.each(vm.notMissing(object, target.object, 'something in it is changed'), o => { writeOne(vm, o, key, value, target, node); });
@@ -292,7 +293,7 @@ function writeOne(vm, object, key, value, target, node) {
     case 'element': writeElement(vm, object.element, name, value, target, node); return;
     case 'native':
       if (object.name === 'window' && name === 'onload') { atLoad(vm, target); vm.whenLoaded.push(value); return; }
-      vm.fail(target, `\`${vm.code(target)}\` cannot be changed.`, name === 'title' ? 'Write the title in the HTML.' : 'Change elements inside the page instead.');
+      vm.fail(target, `\`${vm.code(target)}\` cannot be changed.`, name === 'title' ? 'Write the title in the HTML.' : EVENT_HINTS[String(name).replace(/^on/, '')] ?? 'Change elements inside the page instead.');
       break;
     case 'undef': case 'null':
       vm.fail(target, `\`${vm.code(target.object)}\` ${object.missing ? 'finds nothing' : `can be ${describe(object)}`} here, so \`${name ?? 'its item'}\` cannot be set.`,
@@ -1108,7 +1109,7 @@ function nativeMethod(vm, object, name, args, node, scope) {
         const event = eventName(vm, args, node);
         if (event === 'load' || (event === 'DOMContentLoaded')) { atLoad(vm, node); vm.whenLoaded.push(vm.resolve(args[1] ?? UNDEFINED)); return UNDEFINED; }
         if (event === 'click' && object === 'document') { addListener(vm, vm.page.elements.find(e => e.tag === 'html'), args, node); return UNDEFINED; }
-        vm.fail(node, `Listening for \`${event}\` on the whole page is not supported.`, 'Use buttons: each one can have its own click handler.');
+        vm.fail(node, `Listening for \`${event}\` on the whole page is not supported.`, event === 'resize' ? 'Use @media in CSS.' : event === 'scroll' ? 'Use CSS, for example position: sticky.' : EVENT_HINTS[event] ?? 'Use buttons: each one can have its own click handler.');
       }
       if (object === 'window') return vm.call(readNative(vm, { name: 'window' }, name, node), args, node);
       if (name === 'getElementById') return byId(vm, args[0], node);
@@ -1127,7 +1128,7 @@ function readNative(vm, object, name, node) {
   if (object.name === 'window') {
     const builtin = vm.builtins.get(name);
     if (builtin) return builtin;
-    vm.fail(node, `\`window.${name}\` is not supported.`, 'Use the variable by its own name, declared with let.');
+    vm.fail(node, `\`window.${name}\` is not supported.`, hintForGlobal(name) ?? 'Use the variable by its own name, declared with let.');
   }
   if (object.name === 'document') {
     if (name === 'body' || name === 'documentElement') return element(vm.page.elements.find(e => e.tag === (name === 'body' ? 'body' : 'html')));
@@ -1177,7 +1178,7 @@ function deepCopy(vm, value, node) {
 export function construct(vm, node, scope) {
   if (node.callee.type === 'Identifier' && node.callee.name === 'Array' && !scope.find('Array')) return emptyArray(vm, vm.args(node, scope), node);
   if (node.callee.type === 'Identifier' && ['Date', 'Map', 'Set', 'Promise'].includes(node.callee.name)) vm.evaluate(node.callee, scope);
-  vm.fail(node, `\`new ${vm.code(node.callee)}\` is not supported.`, 'Use variables, arrays and functions.');
+  vm.fail(node, `\`new ${vm.code(node.callee)}\` is not supported.`, 'Use an object with functions in it: const game = { n: 0, add() { this.n++; } };');
 }
 function emptyArray(vm, args, node) {
   if (args.length !== 1 || args[0].k !== 'num') return vm.newArray(args, node.at);
