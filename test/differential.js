@@ -22,7 +22,7 @@ export const STYLES = [
   'opacity', 'transform', 'font-weight', 'font-size', 'font-style',
   'text-decoration-line', 'text-transform', 'box-shadow', 'filter',
 ];
-const EXTRA = ['pointer-events', 'interactivity', 'cursor']; // used to judge "disabled"
+const EXTRA = ['pointer-events', 'interactivity']; // used to judge "disabled"
 const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE']);
 
 /** Same generator as the compiled page, injected into the original. */
