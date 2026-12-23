@@ -239,7 +239,7 @@ class Analysis extends Interpreter {
       }
       this.settleArrays([...log.keys()]);
       for (const cell of [...log.keys()]) {
-        if (cell.freshness) { if (this.decide(cell.value.node) !== 1) stale.add(cell); continue; }
+        if (cell.flag) { if (this.decide(cell.value.node) !== 1) stale.add(cell.flag); continue; }
         if (this.derived.has(cell) || cell.value === log.get(cell)) continue;
         if (isText(cell)) { texts.set(cell, cell.value); continue; }
         for (const [state, node] of this.representation(cell).encode(cell.value)) changes.set(state, node);
@@ -270,7 +270,7 @@ class Analysis extends Interpreter {
   settleArrays(changed) {
     const listOf = value => (value.k === 'mixed' ? value.alternatives : [{ when: this.one, value }]);
     const isNew = v => v.k === 'array' && !v.permanent;
-    const queue = changed.filter(cell => !cell.freshness && listOf(cell.value).some(x => isNew(x.value)));
+    const queue = changed.filter(cell => !cell.flag && listOf(cell.value).some(x => isNew(x.value)));
     if (!queue.length) return;
     const holders = array => [...this.loadCells].filter(c => listOf(c.value).some(x => x.value === array));
     while (queue.length) {
@@ -313,7 +313,8 @@ class Analysis extends Interpreter {
   /**
    * A view is a function without parameters that only writes to the page. Running it on unknown state gives a
    * formula for what it shows. That formula is right as long as nothing it read has changed since the view last
-   * ran. A flag per page part tracks this: a change sets it to 0, running the view sets it back to 1.
+   * ran. Two flags per page part track this. `unread`: nothing the view reads has changed since it last started.
+   * `written`: nobody else has written to this page part since it last finished.
    */
   studyViews() {
     this.viewResults = new Map();
@@ -326,8 +327,9 @@ class Analysis extends Interpreter {
         const key = `${this.slotIndex(cell)} ${signature(value)}`;
         let flag = this.flags.get(key);
         if (!flag) {
-          flag = this.newCell(bool(this.one), { name: 'freshness' });
-          Object.assign(flag, { born: 0, freshness: { cell, value, reads: new Set(), controls: new Set(), views: [] } });
+          const make = () => Object.assign(this.newCell(bool(this.one), { name: 'freshness' }), { born: 0 });
+          flag = { unread: make(), written: make(), freshness: { cell, value, reads: new Set(), controls: new Set(), views: [] } };
+          flag.unread.flag = flag.written.flag = flag;
           this.flags.set(key, flag);
         }
         flag.freshness.views.push(f);
@@ -338,7 +340,8 @@ class Analysis extends Interpreter {
       this.viewResults.set(f, { flags, reads: shown.reads });
     }
     for (const flag of this.flags.values()) {
-      for (const cell of [flag.freshness.cell, ...flag.freshness.reads]) (cell.flags ??= new Set()).add(flag);
+      (flag.freshness.cell.flags ??= new Set()).add(flag.written);
+      for (const cell of flag.freshness.reads) (cell.flags ??= new Set()).add(flag.unread);
     }
   }
   slotIndex(cell) { return `${cell.slot.el} ${cell.slot.prop} ${cell.slot.name ?? ''}`; }
@@ -368,7 +371,7 @@ class Analysis extends Interpreter {
 
   controlsChanged(elements) {
     for (const flag of this.flags.values()) {
-      if ([...flag.freshness.controls].some(c => this.connected(c).some(e => elements.includes(e)))) this.put(flag, bool(this.zero));
+      if ([...flag.freshness.controls].some(c => this.connected(c).some(e => elements.includes(e)))) this.put(flag.unread, bool(this.zero));
     }
   }
   /** The elements that change together with a control: choosing one radio button clears the others. */
@@ -378,10 +381,14 @@ class Analysis extends Interpreter {
     return this.page.elements.filter(e => e === element || (name && e.tag === 'input' && e.attrs.get('type')?.toLowerCase() === 'radio' && e.attrs.get('name') === name));
   }
 
-  /** Called at the end of every function call. */
+  /** Called at the start and at the end of every function call. */
+  started(f) {
+    // Set at the start, so that a view that changes what it reads itself does not count as fresh afterwards.
+    if (!this.loading && !this.examining) for (const flag of this.viewResults.get(f)?.flags ?? []) this.put(flag.unread, bool(this.one));
+  }
   finished(f, start) {
     if (this.loading) { if (!this.branches.length) f.lastRun = { start, end: ++this.clock }; return; }
-    if (!this.examining) for (const flag of this.viewResults.get(f)?.flags ?? []) this.put(flag, bool(this.one));
+    if (!this.examining) for (const flag of this.viewResults.get(f)?.flags ?? []) this.put(flag.written, bool(this.one));
   }
 
   findFreshViews() {

@@ -127,10 +127,10 @@ export class Machine {
     return this.simple[n.id];
   }
 
-  range(n) { this.budget = 400; return this.#range(n, 8); }
+  range(n) { this.budget = 150; return this.#range(n, 8); }
 
   /** 0, 1, or undefined when both are still possible here. */
-  decide(n, effort = 1) { this.budget = 400 * effort; return this.#decide(n, 8 * effort); }
+  decide(n, effort = 1) { this.budget = 150 * effort; return this.#decide(n, 8 * effort); }
 
   #decide(n, depth) {
     if (isConst(n)) return n.value ? 1 : 0;
@@ -194,7 +194,8 @@ export class Machine {
 
   /** Records that a condition is true (1) or false (0) on this path, and what follows from it. */
   #assume(n, truth, undo) {
-    if (isConst(n) || this.known.get(n.id) === truth) return;
+    // Knowing less is always safe, so this stops when it has cost too much.
+    if (isConst(n) || this.known.get(n.id) === truth || this.budget-- <= 0) return;
     undo.push([this.known, n.id, this.known.get(n.id)]);
     this.known.set(n.id, truth);
     const [a, b, c] = n.args;
@@ -261,7 +262,7 @@ export class Machine {
   /** Would `n` be certain if all of these conditions held? Used after the whole program is known. */
   decideUnder(conditions, n, effort) {
     const undo = [];
-    for (const [condition, truth] of conditions) { this.budget = 400; this.#assume(condition, truth, undo); }
+    for (const [condition, truth] of conditions) { this.budget = 2000; this.#assume(condition, truth, undo); }
     this.#conclude(undo);
     const answer = conditions.some(([c, truth]) => isConst(c) && Boolean(c.value) !== Boolean(truth)) ? 'never' : this.decide(n, effort);
     this.#forget(undo);
@@ -274,7 +275,7 @@ export class Machine {
   enter(condition) {
     const branch = { condition, log: new Map(), undo: [], start: ++this.clock };
     this.branches.push(branch);
-    this.budget = 400;
+    this.budget = 2000;
     this.#assume(condition, 1, branch.undo);
     this.#conclude(branch.undo);
   }

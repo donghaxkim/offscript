@@ -589,6 +589,7 @@ export class Interpreter extends Machine {
     };
     const start = ++this.clock;
     this.calls.push(frame);
+    this.started?.(f);
     // A named function expression can see its own name.
     if (f.node.type === 'FunctionExpression' && f.node.id) this.declare(scope, f.node.id.name, f);
     f.node.params.forEach((parameter, i) => {

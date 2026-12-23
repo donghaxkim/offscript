@@ -42,7 +42,7 @@ export class Cell {
     this.constant = constant;
     this.ready = ready;           // false until `let x` has run
     this.at = at;                 // where it was last assigned
-    this.flags = null;            // freshness flags to clear when this changes, see analysis.js
+    this.flags = null;            // flags to clear when this changes, see studyViews in interp.js
     this.lastWrite = 0;
   }
 }

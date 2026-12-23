@@ -110,6 +110,7 @@ const SAME = {
   'a handler that forgets render()': `let n = 0; function render() { show(n); } $('a').onclick = () => { n++; render(); }; $('b').onclick = () => { n += 10; }; render();`,
   'a view that is only sometimes called': `let n = 0; function render() { show('n' + n); } $('a').onclick = () => { n++; if (n % 3) render(); }; render();`,
   'a view that returns early': `let n = 0, over = false; function render() { if (over) { show('over'); return; } show(n); $('two').textContent = n * 2; } $('a').onclick = () => { n++; over = n % 4 === 0; render(); }; render();`,
+  'a view that changes what it shows, but only halfway through an event': `let n = 0, dirty = null; function render() { show(n); if (dirty === null) return; dirty = null; n = 2; } $('a').onclick = () => { n = (n + 5) % 9; dirty = 1; render(); }; $('b').onclick = () => { n++; render(); }; render();`,
   'no render at load': `let n = 0; function render() { show(n); } $('a').onclick = () => { n++; render(); };`,
   'state changed after render': `let n = 0; function render() { show(n); n++; } $('a').onclick = render; let word = 'a'; $('b').onclick = () => { $('two').textContent = word; word = 'b'; };`,
   'a new array changed after render': `let list = [1, 2]; function render() { show(list.join()); } $('a').onclick = () => { const fresh = [3, 4]; list = fresh; render(); fresh[0] = 9; }; $('b').onclick = render; render();`,
