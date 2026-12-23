@@ -95,3 +95,12 @@ test('decided things cost nothing', () => {
   assert.match(css, /\[data-k~="b"\]\{display:none\}/);
   assert.match(css, /content:"0"/);
 });
+test('variables for :disabled and [hidden] on request, and another attribute than data-k', () => {
+  const m = one(({ s: [n], op, on }) => on(n, { 1: op('rem', op('+', n, 1), 3) }), ({ s: [n], op }) => ({ slots: [
+    { prop: 'hidden', el: 'a', node: op('eq', n, 1) }, { prop: 'disabled', el: 'b', node: op('eq', n, 2) }, { prop: 'hidden', el: 'c', node: op('eq', 1, 1) }] }));
+  assert.deepEqual(emit(m).stateVars, []);
+  const { stateVars, css } = emit(m, { track: ['hidden'], key: 'data-x' });
+  assert.deepEqual(stateVars.map(v => [v.el, v.prop]), [['a', 'hidden'], ['c', 'hidden']]);
+  for (const v of stateVars) assert.ok(css.includes(`@property ${v.cssVar}{`), v.cssVar);
+  assert.ok(css.includes('[data-x~="b"]{') && !css.includes('data-k'));
+});

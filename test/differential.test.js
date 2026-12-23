@@ -7,6 +7,7 @@ import { fuzz, generateSpec, render, ownProgram } from './fuzz-browser.js';
 import assert from 'node:assert/strict';
 import { chromium } from './browser.js';
 import { runDifferential, formatReport, stripCssRandom, scriptLeftovers, findTimer } from './differential.js';
+import { compile } from '../src/index.js';
 import { PLANTS, pair, plant } from './planted/index.js';
 
 let browser;
@@ -96,4 +97,46 @@ test('the fuzzer can use the front end\'s random pages', async () => {
   assert.equal(r.ran, 2);
   assert.ok(r.failures.every(f => f.kind === 'mismatch'), JSON.stringify(r.failures));
   await rm(saveDir, { recursive: true, force: true });
+});
+
+// ---- found when the rig met the real compiler
+
+test('a timer page that appears late, and ticks that change nothing, do not stop the events', async () => {
+  const originalHtml = `<!DOCTYPE html><button id="b">go</button><p id="o"></p><script>let on = false, n = 0; const o = document.getElementById('o');
+    function draw() { o.textContent = n; } document.getElementById('b').onclick = () => { on = !on; draw(); };
+    setInterval(() => { if (on) n++; draw(); }, 400); draw();</script>`;
+  const late = html => html.replace('</head>', '<style>body{animation:late 1.5s step-end}@keyframes late{0%{visibility:hidden}}</style></head>');
+  const r = await run({ originalHtml, compiledHtml: late(compile(originalHtml).html), clicks: 8, seed: 2 });
+  assert.ok(r.ok, formatReport(r));
+  assert.ok(r.events.length >= 5, `${r.events.length} of 8 events`);
+  assert.ok(r.ticks.followed >= 8, JSON.stringify(r.ticks));
+});
+
+test('a control is not judged while nobody can see it, but is as soon as it shows', async () => {
+  const page = bug => `<!DOCTYPE html><button id="b">b</button><div id="d"><button id="c">c</button></div><script>let n = 0;
+    function draw() { document.getElementById('d').hidden = n % 2 === 0; document.getElementById('c').disabled = n % 3 !== ${bug}; }
+    document.getElementById('b').onclick = () => { n++; draw(); }; draw();</script>`;
+  const good = await run({ originalHtml: page(0), compiledHtml: compile(page(0)).html, clicks: 12 });
+  assert.ok(good.ok, formatReport(good));
+  const bad = await run({ originalHtml: page(0), compiledHtml: compile(page(1)).html, clicks: 12 });
+  assert.equal(bad.mismatches[0]?.property, 'disabled');
+});
+
+test('ticks with CSS transitions: the end is compared, and a bug in one square is found', async () => {
+  const page = bug => `<!DOCTYPE html><style>i{display:block;height:20px;transition:background-color .2s}.on{background-color:rgb(1,2,3)}</style><i></i><i></i><i></i>
+    <script>let n = 0; const cells = document.querySelectorAll('i');
+    function draw() { cells.forEach((c, i) => c.classList.toggle('on', i === n${bug})); } setInterval(() => { n = (n + 1) % 3; draw(); }, 500); draw();</script>`;
+  const good = await run({ originalHtml: page(''), compiledHtml: compile(page('')).html, clicks: 0, watchMs: 4000 });
+  assert.ok(good.ok, formatReport(good));
+  const bad = await run({ originalHtml: page(''), compiledHtml: compile(page(' && n < 2')).html, clicks: 0, watchMs: 4000 });
+  assert.equal(bad.ok, false);
+  assert.match(formatReport(bad), /never saw tick 2,5/);
+});
+
+test('trying a disabled button with the keyboard scrolls both pages alike', async () => {
+  const html = `<!DOCTYPE html><button id="b">b</button><p id="s" style="position:sticky;top:0">sticky</p><div style="height:900px"></div><button id="c">c</button><div style="height:900px"></div>
+    <script>document.getElementById('c').disabled = true;</script>`;
+  const originalHtml = html.replace('</script>', " let n = 0; document.getElementById('b').onclick = () => { n++; document.getElementById('s').textContent = n; };</script>");
+  const r = await run({ originalHtml, compiledHtml: compile(originalHtml).html, script: [{ target: 5, method: 'space', element: 'c' }, { target: 1, method: 'mouse', element: 'b' }], pixels: false });
+  assert.ok(r.ok, formatReport(r));
 });

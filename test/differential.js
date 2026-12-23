@@ -244,6 +244,8 @@ async function act(side, pair, event, key) {
   }
   if (event.method === 'enter' || event.method === 'space') {
     await page.evaluate(() => document.activeElement?.blur?.());
+    // Focus scrolls to the element, but a disabled button of the original takes no focus. Scroll both pages alike.
+    await cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: id }).catch(() => {});
     try { await cdp.send('DOM.focus', { backendNodeId: id }); } catch { return; } // cannot be focused: nothing happens
     await page.keyboard.press(event.method === 'enter' ? 'Enter' : 'Space');
     return;
@@ -293,6 +295,7 @@ const describe = e => `${e.method} ${e.element}${e.option !== undefined ? ' -> o
  * @param {number} [o.clicks]        number of random events
  * @param {number} [o.seed]          seed of the event chooser
  * @param {object[]} [o.script]      replay these events instead of choosing at random
+ * @param {Function} [o.player]     chooses the next event, or 'wait', from (pairs, what the original shows now)
  * @param {number} [o.gapMs]         pause after each event
  * @param {number} [o.slowdown]      CPU slowdown of the compiled page (CDP throttling)
  * @param {{ms:number}|false} [o.timers]  detected from the original when left out
@@ -303,7 +306,7 @@ export async function runDifferential(o) {
     clicks = 100, seed = 1, script = null, gapMs = 130, slowdown = 1,
     geometry = true, tolerance = 1.5, pixels = true, pixelLimit = 20,
     width = 420, height = 700, deadlineMs = 1500 * Math.max(1, slowdown), stayMs = 60,
-    watchMs = 0,
+    watchMs = 0, player = null,
   } = o;
   const originalHtml = o.originalHtml ?? await readFile(o.originalPath, 'utf8');
   const compiledRaw = o.compiledHtml ?? await readFile(o.compiledPath, 'utf8');
@@ -357,7 +360,12 @@ export async function runDifferential(o) {
     if (problems.length) { mismatches = problems.slice(0, 10); return result(); }
     log.push(`${pairs.length} elements paired${timers ? `, timer every ${timers.ms} ms` : ''}`);
 
-    const seeA = async () => view(await snapshot(A.cdp), pairs, 'o');
+    const seeA = async () => {
+      // One picture per tick is kept of the original. Taken right after the tick, it would show the first moment of
+      // every CSS transition, which the compiled page shows for one frame only. So let them end first.
+      if (timers) await A.page.evaluate(() => { for (const x of document.getAnimations()) if (x instanceof CSSTransition) x.finish(); });
+      return view(await snapshot(A.cdp), pairs, 'o');
+    };
     const seeB = async () => view(await snapshot(B.cdp), pairs, 'c');
     const differ = (a, b) => diffViews(a, b, pairs, { geometry, tolerance });
     const fail = (list, note) => {
@@ -367,6 +375,7 @@ export async function runDifferential(o) {
     };
 
     // ---- timers: the original's clock is moved one tick at a time, following the compiled page.
+    const unseen = [];
     let hist = [], tick = 0, lastB = null; // hist[0] is the original at `tick`; later entries are ticks not yet seen
     const due = () => Math.floor((Date.now() - t0) / timers.ms);
     const advance = async () => { await A.page.clock.runFor(timers.ms); hist.push(await seeA()); };
@@ -379,6 +388,8 @@ export async function runDifferential(o) {
         lastB = b;
         let at = hist.findIndex(a => !differ(a, b).length);
         if (at >= 0) {
+          // A tick between the two that never showed is a wrong picture, even if the next one is right again.
+          for (let k = 1; k < at; k++) if (differ(hist[k - 1], hist[k]).length && differ(hist[k], hist[at]).length) unseen.push(tick + k);
           tick += at;
           hist = hist.slice(at);
           // ticks that change nothing on screen still move time forward
@@ -430,15 +441,18 @@ export async function runDifferential(o) {
 
     for (step = 1; step <= (script ? script.length : clicks); step++) {
       if (timers) {
-        if (!await watch(rng() * 2.5 * timers.ms)) return result();
+        if (!await watch(player ? 0 : rng() * 2.5 * timers.ms)) return result();
         // click a little after a tick is due, so both pages see tick and click in the same order
         const phase = ((Date.now() - t0) % timers.ms) / timers.ms;
-        if (phase < 0.25 || phase > 0.5) await sleep(((1.3 - phase) % 1) * timers.ms);
+        // (a slowed page needs longer to show the tick, and a click has to wait for that)
+        const [from, to] = slowdown > 1 ? [0.6, 0.8] : [0.25, 0.5];
+        if (phase < from || phase > to) await sleep(((1.05 + from - phase) % 1) * timers.ms);
         if (!await follow()) return result();
-        if (hist.length !== 1) { log.push(`step ${step}: click skipped, a tick was in progress`); continue; }
+        if (hist.length !== 1) { log.push(`step ${step}: click skipped, a tick was in progress`); if (player && !await watch(timers.ms / 2)) return result(); continue; }
       }
       const current = timers ? hist[0] : await seeA();
-      const event = script ? script[step - 1] : chooseEvent(rng, pairs, current);
+      const event = script ? script[step - 1] : player ? player(pairs, current) : chooseEvent(rng, pairs, current);
+      if (event === 'wait') { if (timers && !await watch(timers.ms / 2)) return result(); continue; }
       if (!event) { log.push(`step ${step}: nothing left to click`); break; }
       const pair = pairs[event.target];
       if (!pair) continue;
@@ -472,8 +486,12 @@ export async function runDifferential(o) {
         while (tick + hist.length - 1 < expected - 1) await advance();
         if (!differ(hist.at(-1), lastB).length) lost = null;
       }
-      ticks = { followed: tick, expected, lost };
+      ticks = { followed: tick, expected, lost, unseen };
       log.push(`ticks: followed ${tick} of ${expected}`);
+      if (unseen.length) {
+        fail([{ element: 'timer', property: 'ticks shown', expected: 'every tick', got: `never saw tick ${unseen.join()}` }], 'pictures between ticks are wrong or skipped');
+        return result();
+      }
       if (lost !== null && lost > allowed) {
         fail([{ element: 'timer', property: 'ticks in real time', expected, got: tick }], `${lost} ticks lost`);
         return result();

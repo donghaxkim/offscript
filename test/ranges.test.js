@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { parsePage } from '../src/frontend.js';
+import { interpret } from '../src/interp.js';
 import { analyse } from '../src/ranges.js';
 import { evaluate } from '../src/graph.js';
 import { model, randomModel, snake, dice, step } from './helpers/models.js';
@@ -103,4 +106,12 @@ test('long chains do not overflow the stack or take for ever', () => {
   const t = Date.now();
   analyse(m);
   assert.ok(Date.now() - t < 30000);
+});
+test('conditions that share parts do not double the work at every level', () => {
+  // Both computer players: a search over eight lines, with "found it already" in every step. This took over two minutes.
+  for (const file of ['test/fixtures/ttt.html', 'examples/tictactoe.html']) {
+    const m = interpret(parsePage(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'))), t = Date.now(), r = analyse(m);
+    assert.ok(Date.now() - t < 12000, `${file}: ${Date.now() - t} ms`);
+    for (const s of m.state) if (/^(cell|board)/.test(s.name)) assert.ok(r.get(m.graph.state(s.id)).max < 100, s.name);
+  }
 });
