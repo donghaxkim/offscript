@@ -53,6 +53,22 @@ draw();</script>`,
 <script>${COUNT}function r(){$('n').textContent=n;$('m').textContent=n>9?'many':'few';$('x').classList.toggle('on',n%2===1)}$('b').onclick=()=>{n+=5;r()};r()</script>`,
   'a disabled button inside something hidden': `<!DOCTYPE html><button id="b">b</button><div id="d"><button id="c">c</button></div>
 <script>${COUNT}function r(){$('d').hidden=n%2===1;$('c').disabled=n%3===1}$('b').onclick=()=>{n++;r()};$('c').onclick=()=>{n+=2;r()};r()</script>`,
+  'lists with groups: nested, disabled and preselected options': `<!DOCTYPE html><style>option{color:navy}</style><p id="o">-</p><p id="k">0</p>
+<select id="s"><option value="">none</option><optgroup label="G"><option>one</option><option value="2">two</option></optgroup><option>three</option><optgroup label="H" disabled><option>four</option></optgroup><optgroup label="I"><option disabled>five</option><option>six</option></optgroup></select>
+<select id="t"><optgroup label="G"><option>a</option><option selected>b</option></optgroup><option>c</option></select>
+<select id="u"><optgroup label="G" disabled><option>off</option></optgroup><optgroup label="H"><option disabled>x</option><option>first</option><option>second</option></optgroup></select>
+<script>${COUNT}const at = id => id + ':' + $(id).value + ' ' + $(id).selectedIndex; function r() { n++; $('k').textContent = n; $('o').textContent = at('s') + ', ' + at('t') + ', ' + at('u'); }
+$('s').onchange = r; $('t').onchange = r; $('u').onchange = r;</script>`,
+  'Lights Out 5x5: more classes than fit in one formula': `<!DOCTYPE html><style>.c.on{background:gold}.c{width:30px;height:30px}</style>${Array.from({ length: 25 }, (_, i) => `<button class="c">${i % 10}</button>`).join('')}<p id="o"></p>
+<script>const o = document.getElementById('o'), cells = document.querySelectorAll('.c'); let g = [${Array.from({ length: 25 }, (_, i) => i < 3)}];
+function draw() { cells.forEach((b, i) => b.classList.toggle('on', g[i])); o.textContent = g.every(x => !x) ? 'solved' : g.some((x, i) => x && i > 9) ? 'below' : 'above'; o.hidden = g.every((x, i) => x === (i < 3 || i === 7)); }
+cells.forEach((b, i) => b.onclick = () => { for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = i % 5 + dx, y = Math.floor(i / 5) + dy; if (x >= 0 && x < 5 && y >= 0 && y < 5) g[y * 5 + x] = !g[y * 5 + x]; } draw(); }); draw();</script>`,
+  '20 buttons that each toggle a class': `<!DOCTYPE html><style>.on{color:red}</style>${'<button class="c">x</button>'.repeat(20)}<script>document.querySelectorAll('.c').forEach(b => b.onclick = () => b.classList.toggle('on'));</script>`,
+  'true/false that first changes late in a timer': `<!DOCTYPE html><style>.pause{color:red}</style><h1 id="mode">x</h1><button id="start">s</button><p id="t"></p>
+<script>let seconds = 12, running = true, pause = false; const $ = id => document.getElementById(id);
+function render() { $('mode').classList.toggle('pause', pause); $('start').textContent = running ? 'Pause' : 'Start'; $('t').textContent = seconds; }
+$('start').addEventListener('click', () => { running = !running; render(); });
+setInterval(() => { if (running) seconds--; if (seconds < 0) { pause = !pause; seconds = pause ? 3 : 5; } render(); }, 400); render();</script>`,
 };
 for (const [name, html] of Object.entries(PAGES)) test(`same look and behaviour: ${name}`, () => same(html, { clicks: 25 }));
 

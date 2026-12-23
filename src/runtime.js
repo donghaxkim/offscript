@@ -31,6 +31,8 @@ const LOOK = ['color', 'font', 'letter-spacing', 'word-spacing', 'text-align', '
 
 const attr = s => `"${String(s).replace(/["\\]/g, '\\$&').replace(/</g, '\\3c ')}"`;
 export const element = (el, key = 'data-k') => `[${key}~=${attr(el)}]`;
+/** The mark of option number i (from 0, groups do not count) of a <select>. */
+export const optionMark = (el, i) => `${el}-${i}`;
 export const textOf = el => `o-t[data-t=${attr(el)}]::after`;
 
 /**
@@ -76,7 +78,8 @@ export function runtime(model, { v, fallback, isBig, isWhole, halves, key }) {
   for (const c of model.controls) {
     const name = use(`c${c.id}`);
     if (c.kind === 'select') {
-      for (let i = 1; i < c.optionCount; i++) root += `o-k:has(${element(c.el, key)}>option:nth-of-type(${i + 1}):checked){${name}:${i}}\n`;
+      // Each option carries its own mark. Counting them in CSS goes wrong as soon as there is an <optgroup>.
+      for (let i = 1; i < c.optionCount; i++) root += `o-k:has(${element(optionMark(c.el, i), key)}:checked){${name}:${i}}\n`;
     } else root += `o-k:has(${element(c.el, key)}:checked){${name}:1}\n`;
     buttonAttrs.set(c.el, 'autocomplete="off"');   // a reload must not bring back an old choice
   }

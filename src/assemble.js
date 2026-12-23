@@ -2,6 +2,7 @@
 import { parse, serialize, html as spec } from 'parse5';
 import { emit } from './emit.js';
 import { rewriteCss } from './classes.js';
+import { optionMark } from './runtime.js';
 
 const HTML = spec.NS.HTML;
 const INTRO = 'This page contains no JavaScript. Offscript compiled it to HTML and CSS from the ordinary page below.\n' +
@@ -38,6 +39,11 @@ export function assemble(page, model, { fallback, embedSource }) {
   // ---- elements
   const used = new Set([...slots.map(s => s.el), ...model.controls.map(c => c.el), ...out.buttonAttrs.keys()]);
   for (const el of used) mark(page.byKey.get(el).node, key, el);
+  for (const c of model.controls) if (c.kind === 'select') {
+    const own = elements.filter(e => e.tag === 'option' && inside(e, page.byKey.get(c.el)));
+    if (own.length !== c.optionCount) throw new Error(`Internal error: ${own.length} options, expected ${c.optionCount}`);
+    own.forEach((e, i) => mark(e.node, key, optionMark(c.el, i)));
+  }
   for (const slot of slots) {
     const { node } = page.byKey.get(slot.el);
     if (slot.prop === 'text') {
@@ -154,6 +160,7 @@ function setAttribute(node, name, value) {
   const old = node.attrs.find(a => a.name === name);
   if (old) old.value = value; else node.attrs.push({ name, value });
 }
+const inside = (e, outer) => { for (let p = e.parent; p; p = p.parent) if (p === outer) return true; return false; };
 const mark = (node, key, el) => setAttribute(node, key, el);
 function removeClass(node, name) {
   const attr = node.attrs.find(a => a.name === 'class');

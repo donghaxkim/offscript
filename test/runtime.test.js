@@ -139,7 +139,7 @@ test('checkbox, radio and select: events and live values', async () => {
     next: [on(tick, { 1: control(0) }), on(size, { 2: control(1) }), on(pick, { 3: arg(0) }), op('sel', op('lt', 0, ev), op('+', n, 1), n)],
   }));
   const p = await open(m, ({ a }) => `<label><input type="checkbox" checked ${a('cb')}>c</label>
-    <select ${a('sel')}><option>a<option>b<option selected>c<option>d</select>
+    <select ${a('sel')}><option data-k="sel-0">a<optgroup label="G"><option data-k="sel-1">b<option selected data-k="sel-2">c</optgroup><option data-k="sel-3">d</select>
     <input type="radio" name="r" checked ${a('r1')}><input type="radio" name="r" ${a('r2')}><button ${a('b0')}>x</button>`);
   await p.reach([0, 1, 0, 0], 'nothing happens by itself');
   await p.el('cb').click(); await p.reach([0, 1, 0, 1], 'off');
