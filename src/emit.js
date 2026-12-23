@@ -17,8 +17,9 @@ import { CompileError } from './errors.js';
 
 const SMALL = 99999, BASE = 1000000;
 const REFUSE = 8000, WARN = 1500;           // helper variables; a split number counts as two
+const REMEMBER = 3000;                      // state variables: the most that was ever tested
 const LONG = 1200, DEEP = 14;               // an inline whole-number expression bigger than this gets a variable
-const FRACTION_LONG = 20000, FRACTION_DEEP = 60;
+const FRACTION_LONG = 20000, FRACTION_DEEP = 60, TEXT_LONG = 200000;
 
 const halves = x => [String(Math.trunc(x / BASE) + 0), String(x % BASE + 0)];
 
@@ -58,6 +59,8 @@ class Emitter {
     this.uses = new Map();                  // node => { value, cond, stored }
     this.done = new Map();                  // node => { value, cond } as CSS
     this.longest = 0;
+    this.planned = new Map();               // parts of texts are often shared too
+    this.wanted = new Set();
     this.#settle();
   }
 
@@ -103,6 +106,8 @@ class Emitter {
   #logic(n) {
     if (n.op !== 'sel' || !this.isTruth(n)) return null;
     const [p, a, b] = this.args(n), is = (x, v) => isConst(x) && x.value === v;
+    // Both sides must be 0 or 1 by themselves. `n` can be 0/1 only because the condition rules out the rest.
+    if (!this.isTruth(a) || !this.isTruth(b)) return null;
     if (is(b, 0)) return { op: 'and', p, q: a, flip: false };
     if (is(a, 1)) return { op: 'or', p, q: b, flip: false };
     if (is(a, 0)) return { op: 'and', p, q: b, flip: true };              // !p && q
@@ -272,6 +277,10 @@ class Emitter {
 
   /** Turns string choices into text choices when that is short, and drops decided ones. */
   plan(text) {
+    if (!this.planned.has(text)) this.planned.set(text, this.#plan(text));
+    return this.planned.get(text);
+  }
+  #plan(text) {
     switch (text.t) {
       case 'cat': return { t: 'cat', parts: text.parts.map(p => this.plan(p)) };
       case 'sel': {
@@ -300,7 +309,7 @@ class Emitter {
     const say = id => ({ t: 'lit', s: this.model.strings[id] ?? '' });
     if (isConst(n)) return say(n.value);
     // Written out as choices if that is short; otherwise one variable holds the id.
-    const arms = [], open = [n];
+    const arms = [];
     let rest = null, short = true;
     for (let x = n; short; ) {
       if (isConst(x)) { rest = say(x.value); break; }
@@ -308,7 +317,7 @@ class Emitter {
       if (!c || !isConst(a) || arms.length > 40) { short = false; break; }
       arms.push([c, say(a.value)]); x = b;
     }
-    if (short && open.length) return { t: 'choice', arms, rest };
+    if (short) return { t: 'choice', arms, rest };
     const ids = this.#possible(n), r = this.range(n);
     const list = [...ids].filter(id => id >= r.min && id <= r.max).sort((a, b) => a - b);
     return { t: 'pick', node: n, options: list.map(id => [id, this.model.strings[id] ?? '']) };
@@ -329,13 +338,24 @@ class Emitter {
     return ids;
   }
   needText(t) {
+    if (this.wanted.has(t)) return;
+    this.wanted.add(t);
     if (t.t === 'cat') t.parts.forEach(p => this.needText(p));
     else if (t.t === 'num') this.needValue(t.node);
     else if (t.t === 'pick') this.needStored(t.node);
     else if (t.t === 'choice') { for (const [c, x] of t.arms) { this.needCond(c); this.needText(x); } this.needText(t.rest); }
   }
   /** The `content` value. `whole` is true when this is all the text, so that no text means no box. */
-  content(t, counters, whole = true) {
+  content(t, counters, whole = true, memo = new Map()) {
+    const key = whole ? 'whole' : 'part', known = memo.get(t);
+    if (known?.[key] !== undefined) return known[key];
+    const css = this.#content(t, counters, whole, memo);
+    if (css.length > TEXT_LONG) throw new CompileError('A text here is put together in too many different ways', {
+      hint: 'Set the text once, at the end, from a few variables, instead of building it up in steps.' });
+    memo.set(t, { ...known, [key]: css });
+    return css;
+  }
+  #content(t, counters, whole, memo) {
     const nothing = whole ? 'none' : '""';
     switch (t.t) {
       case 'lit': return t.s ? quote(t.s) : nothing;
@@ -346,14 +366,14 @@ class Emitter {
       }
       case 'cat': {
         const parts = t.parts.filter(p => p.t !== 'lit' || p.s);
-        return parts.length ? parts.map(p => this.content(p, counters, whole && parts.length === 1)).join(' ') : nothing;
+        return parts.length ? parts.map(p => this.content(p, counters, whole && parts.length === 1, memo)).join(' ') : nothing;
       }
       case 'pick': {
         const { name } = this.value(t.node), show = s => (s ? quote(s) : nothing), last = t.options.at(-1);
         const tests = t.options.slice(0, -1).map(([id, s]) => `style(${name}:${id}):${show(s)};`).join('');
         return tests ? `if(${tests}else:${show(last?.[1] ?? '')})` : show(last?.[1] ?? '');
       }
-      case 'choice': return `if(${t.arms.map(([c, x]) => `${this.cond(c).text}:${this.content(x, counters, whole)};`).join('')}else:${this.content(t.rest, counters, whole)})`;
+      case 'choice': return `if(${t.arms.map(([c, x]) => `${this.cond(c).text}:${this.content(x, counters, whole, memo)};`).join('')}else:${this.content(t.rest, counters, whole, memo)})`;
     }
     throw new Error(`Unknown text: ${t.t}`);
   }
@@ -445,6 +465,8 @@ export function emit(model, { fallback = true, prefix = '' } = {}) {
   const temporaries = e.temporaries.length;
   if (temporaries > REFUSE) throw new CompileError(`This app needs ${temporaries} intermediate values. The limit is ${REFUSE}, because browsers crash not far above it.`, {
     hint: 'Use fewer or smaller arrays, shorter loops, or a smaller board.' });
+  const stateVars = layout.reduce((sum, s) => sum + s.vars.length, 0);
+  if (stateVars > REMEMBER) throw new CompileError(`This app remembers ${stateVars} values. The limit is ${REMEMBER}.`, { hint: 'Use fewer or smaller arrays.' });
   if (temporaries > WARN) model.warnings.push({ message: `This app needs ${temporaries} intermediate values, so each click will be slow on most phones.`, line: 0, column: 0,
     hint: 'Smaller arrays and shorter loops help most.' });
 
@@ -463,7 +485,7 @@ export function emit(model, { fallback = true, prefix = '' } = {}) {
   ].join('\n');
   return {
     css, open: run.open, close: run.close, classVars, buttonAttrs: run.buttonAttrs,
-    stats: { stateVars: layout.reduce((sum, s) => sum + s.vars.length, 0), temporaries, longestChain: e.longest },
+    stats: { stateVars, temporaries, longestChain: e.longest },
     layout,                                 // where each state lives: value = high * base + low, or the one variable
   };
 }

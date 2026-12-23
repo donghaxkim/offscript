@@ -55,6 +55,32 @@ export function show(m, text, state, live = {}) {
   }
 }
 
+/** What a text slot shows, put together from the computed `content` and `counter-reset`. */
+export function visible({ content, reset }) {
+  if (content === 'none') return '';
+  const counters = new Map([...reset.matchAll(/(offscript-\d+) (-?\d+)/g)].map(x => [x[1], x[2]]));
+  return content.replace(/"((?:[^"\\]|\\.)*)"|counter\(([^)]*)\)|\s+/gs, (_, s, name) => (name ? counters.get(name)
+    : (s ?? '').replace(/\\([0-9a-f]{1,6}) ?|\\(.)/gs, (_, hex, c) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : c))));
+}
+
+/** A finished page from an emitted model. `body` gets a(el) = attributes and t(el) = text holder. */
+export function page(out, body, css = '') {
+  const a = el => `data-k="${el}" ${out.buttonAttrs.get(el) ?? ''}`, t = el => `<o-t data-t="${el}"></o-t>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${out.css}</style><style>${css}</style></head><body>${out.open}${body({ a, t })}${out.close}</body></html>`;
+}
+
+/** The state and texts of an open page. */
+export async function read(tab, out) {
+  const raw = await tab.evaluate(layout => {
+    const s = getComputedStyle(document.querySelector('o-a'));
+    return {
+      state: layout.map(l => { const x = l.vars.map(v => +s.getPropertyValue(v)); return x.length === 1 ? x[0] : x[0] * l.base + x[1]; }),
+      texts: [...document.querySelectorAll('o-t')].map(e => { const t = getComputedStyle(e, '::after'); return [e.dataset.t, { content: t.content, reset: t.counterReset }]; }),
+    };
+  }, out.layout);
+  return { state: raw.state, texts: Object.fromEntries(raw.texts.map(([k, v]) => [k, visible(v)])) };
+}
+
 const WHOLE = [0, 1, 2, 3, 5, 7, 8, 10, 16, 49, 100, 9999, 10000, 99999, 100000, 999999, 1000000, 1999999999, 2000000000];
 /** A random whole-number constant: mostly small, sometimes near a limit. */
 export function wholeNumber(r) {

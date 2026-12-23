@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { chromium, openPage } from './browser.js';
 import { emit } from '../src/emit.js';
 import { evaluate } from '../src/graph.js';
-import { model, dice, expression, wholeNumber, num, str, cat, lit, choose, show } from './helpers/models.js';
+import { model, dice, expression, wholeNumber, num, str, cat, lit, choose, show, visible } from './helpers/models.js';
 
 const PER_PAGE = 500, VECTORS = 3, TEXTS = 40;
 const LIMITS = [[0, 1], [0, 3], [-9, 9], [0, 200], [-99999, 99999], [99000, 101000], [-1000500, 1000500], [-2e9, 2e9], [-2e9, 2e9]];
@@ -34,14 +34,6 @@ function page(r) {
     return { state: [...LIMITS.map(pick), ...Array(PER_PAGE).fill(0)], args: LIMITS.map(pick) };
   });
   return { m, vectors };
-}
-
-/** What the page shows, put together from the computed `content` and `counter-reset`. */
-function visible({ content, reset }) {
-  if (content === 'none') return '';
-  const counters = new Map([...reset.matchAll(/(offscript-\d+) (-?\d+)/g)].map(x => [x[1], x[2]]));
-  return content.replace(/"((?:[^"\\]|\\.)*)"|counter\(([^)]*)\)|\s+/gs, (_, s, name) => (name ? counters.get(name)
-    : (s ?? '').replace(/\\([0-9a-f]{1,6}) ?|\\(.)/gs, (_, hex, c) => (hex ? String.fromCodePoint(parseInt(hex, 16)) : c))));
 }
 
 /** Returns { checked, wrong: [...] }. `spoil` may plant a bug in the finished CSS. */
@@ -108,11 +100,27 @@ test('expressions in CSS', async t => {
     assert.deepEqual(r.wrong.slice(0, 5), []);
     assert.ok(r.checked > pages * PER_PAGE * 2 && r.fractions > r.checked / 5 && r.texts > pages * TEXTS * 2);
   });
+  await t.test('found earlier: a choice that is 0 or 1 although one of its sides is not', async () => {
+    assert.deepEqual((await fuzz(tab, 5080, 1)).wrong, []);
+  });
+  await t.test('the deepest fraction that is accepted still works in the browser', async () => {
+    let n = 60, m, out;
+    const deep = () => model([['x', 7]], ({ s: [x], op, on, arg }) => {
+      let f = x; for (let i = 0; i < n; i++) f = op('/', op('+', f, i), i % 2 ? 2 : -3);
+      return { argCount: 1, sources: [-900, 900].map((v, i) => ({ kind: 'click', el: `b${i}`, ev: 1, args: [v] })), next: [on(x, { 1: arg(0), 0: op('floor', op('*', f, 1000)) })] };
+    });
+    for (; ; n--) try { m = deep(); out = emit(m, { fallback: false }); break; } catch (e) { assert.equal(e.name, 'CompileError'); }
+    assert.ok(n > 40, `only ${n} steps`);
+    await tab.setContent(`<!DOCTYPE html><style>${out.css}</style>${out.open}${out.close}`);
+    const css = await tab.evaluate(v => getComputedStyle(document.querySelector('o-a')).getPropertyValue(v), out.layout[0].vars.at(-1).replace('--s', '--n'));
+    assert.equal(Number(css), evaluate(m.next[0], { state: [7], input: { ev: 0 } }));
+    t.diagnostic(`${n} nested steps`);
+  });
   // The formula the first prototype used. It is right for whole numbers, so only fractions can reveal it.
   const planted = {
     'a < b as clamp(0, b - a, 1)': css => css.replaceAll('max(0,sign(', 'max(0,min(1,'),
     'a == b as 1 - min(1, abs(a - b))': css => css.replaceAll('abs(sign(', 'min(1,abs('),
-    'large numbers in one variable': css => css.replace(/round\(to-zero,/g, 'round(down,'),
+    'the high half rounded down instead of toward zero': css => css.replace(/round\(to-zero,/g, 'round(down,'),
     'floor instead of trunc in the low half': css => css.replace(/rem\(/g, 'mod('),
   };
   for (const [name, spoil] of Object.entries(planted)) await t.test(`the fuzz catches: ${name}`, async () => {

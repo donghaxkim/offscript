@@ -69,11 +69,13 @@ export function transfer(op, a, b, c) {
 export function reachable(model) {
   const seen = new Set(), stack = [];
   const visit = n => { if (n && !seen.has(n)) { seen.add(n); stack.push(n); } };
-  const texts = [];
+  const texts = [], read = new Set();       // parts of texts can be shared as well
   model.next.forEach(visit);
   for (const slot of model.slots) { visit(slot.node); if (slot.text) texts.push(slot.text); }
   while (texts.length) {
     const t = texts.pop();
+    if (read.has(t)) continue;
+    read.add(t);
     visit(t.node); visit(t.cond);
     if (t.parts) texts.push(...t.parts);
     if (t.t === 'sel') texts.push(t.a, t.b);
