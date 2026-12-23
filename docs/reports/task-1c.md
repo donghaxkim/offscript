@@ -23,7 +23,7 @@ Changes elsewhere: `emit` takes `key` and `track` and returns `stateVars` and `w
 | **Snake 4x, good player** | `node test/snake-gate.js --ticks 100 --slowdown 4` | **2 of 4 runs passed, 2 failed** (2; the first run used `--ticks 130`), see below |
 | Snake 4x, random clicks | `node test/prove.js snake --events 60 --slowdown 4` | **not finished** |
 | Reload, back, second visit | `test/join.test.js` | pass |
-| `npm test` | | **not finished** for the committed version |
+| `npm test` | | 580 tests, 580 pass, 0 skipped, 8 min 20 s, one file at a time (includes `test/docs.test.js`, a not yet committed file of another task) |
 
 (1) Run before the last change to the rig. That change also swaps the order of the two clicks for apps without a timer (compiled page first). These long runs were not repeated after it.
 (2) Run with the rig as committed.
