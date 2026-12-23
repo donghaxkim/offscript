@@ -114,6 +114,8 @@ Now `--p2` is 1 when the panel is open and 0 when it is closed.
 
 Neither 0 nor 1 means "pressed". A *change* means "pressed". That is the useful part: a press is over in a moment, but a flipped switch stays flipped until someone deals with it.
 
+A `<div>` or `<li>` with a click handler cannot open a popover. The compiler lays a transparent label over it, and a label can press a button for you: a hidden one, with a popover of its own. From there on it is the same.
+
 ## The queue
 
 To see a change, the page has to remember where the switch was. It has a second number for each switch, `--q2`: the position that was last dealt with. It is stored in the same way as `n`.
@@ -259,7 +261,7 @@ We play both. A test opens the original with JavaScript on and the compiled page
 The circle through the two animations works in Chromium, the engine under both. It does not work in Firefox or Safari. Chromium does not promise it either. It follows from how paused animations behave there, and a later version could change that.
 
 **7. What does it cost?**
-Size, mostly. The counter goes from 1.8 KB to 21 KB, tic-tac-toe from 5.7 to 72 KB (11 KB compressed). Each click makes the browser work out all formulas again, so large apps get slow. The compiler refuses apps that are too large.
+Size, mostly. The counter goes from 1.8 KB to 21 KB, tic-tac-toe from 5.7 to 73 KB (11 KB compressed). Each click makes the browser work out all formulas again, so large apps get slow. The compiler refuses apps that are too large.
 
 **8. What is it good for?**
 Finding out how far CSS has come. Perhaps for a small interactive thing in a place where scripts are not allowed. It is no replacement for JavaScript, and the page needs a very recent browser. Don't build your bank with it.

@@ -97,7 +97,7 @@ Drafts. Change the words until they sound like you. Each one is true as written 
 
 **Reply 3**
 
-> What it can't do: typed text, fetch, storage, adding elements, objects. If your app needs one of those, the compiler says which line and what to write instead.
+> What it can't do: typed text, sliders, fetch, storage, lists that grow. If your app needs one of those, the compiler says which line.
 
 **Reply 4**
 
@@ -105,7 +105,7 @@ Drafts. Change the words until they sound like you. Each one is true as written 
 
 **Reply 5**
 
-> Paste your own small app and see if it survives: [link to the playground]
+> Paste your own small app and see if it survives. It may not: of 20 ordinary small apps, 15 compile as they are, 2 need a change that the message explains, and 3 can never work. [link to the playground]
 
 **The quiet post for Gate 2** (clip, no link)
 
@@ -154,7 +154,7 @@ For X you can adapt these. For Hacker News they are only facts to know.
 | How do you know it's correct? | The original and the compiled page get the same random events and are compared after each one. That is evidence, not proof. If you find a difference, send the page. |
 | 72 KB for tic-tac-toe! | Yes, 11 KB compressed. It costs size. |
 | It's bad for accessibility. | Buttons stay real buttons, and Enter and Space work. A screen reader may say "expanded", and none has been tested. Don't use it where that matters. |
-| My app doesn't compile. | Which line did it name? Send it. Those reports decide what comes next. |
+| My app doesn't compile. | That happens a lot. 15 of our 20 test apps compile unchanged, but the compiler was improved with those at hand. Of ten new ones, 2 compiled at first. Which line did it name? Send it. Those reports decide what comes next. |
 
 If you do not know the answer, say so.
 
@@ -163,7 +163,7 @@ If you do not know the answer, say so.
 **Hours 0 to 4.** Answer questions, the sceptical ones first. Someone who tries to break it is the best visitor you can have. Do not argue about whether it should exist.
 
 **Hours 4 to 48**
-- Every wrong result is urgent. The promise is "it does the same, or it refuses". Ask for the page, make it as small as you can, add it as a test, and fix it the same day if possible. If you cannot, add it to `docs/SUPPORTED.md`.
+- Every wrong result is urgent. The promise is "it does the same, it warns, or it refuses". Ask for the page, make it as small as you can, add it as a test, and fix it the same day if possible. If you cannot, add it to `docs/SUPPORTED.md`.
 - "It refuses my code" is a wish, not a bug. Collect these in one list, and count them.
 - Share the best app that someone else made. Ask them first.
 - Correct mistakes in your posts openly, in a reply.

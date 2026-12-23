@@ -6,7 +6,7 @@ offscript is a compiler. It takes a small app written in ordinary JavaScript and
 
 *The tic-tac-toe example, compiled, in a browser with JavaScript disabled. The computer player is CSS too.*
 
-It works in Chrome and Edge only, and it handles a small part of JavaScript. If your app needs something else, the compiler stops, names the line, and says what to write instead.
+It works in Chrome and Edge only, and it handles a small part of JavaScript. If your app needs something else, the compiler stops and names the line, usually with something to write instead. Some things cannot be done without JavaScript at all, such as reading typed text.
 
 ## Try it in 60 seconds
 
@@ -88,12 +88,14 @@ The sizes come from `--report`.
 
 | Works | Doesn't |
 |---|---|
-| Whole numbers, true/false, fixed texts, arrays of a fixed length | Objects, arrays that grow, remembered fractions |
-| `if`, loops with a known end, functions, `Math.random()` | `switch`, classes, recursion, `async` |
-| Clicks on buttons; checkboxes, radio buttons, dropdowns | Typed text, keys, mouse position |
-| One timer, 200 ms or slower | `setTimeout`, faster or more timers, dates |
-| Changing text, classes, `hidden`, `disabled` | Adding or removing elements, `innerHTML`, `style` |
+| Whole numbers, true/false, fixed texts, objects and arrays of a fixed size, `toFixed` | Arrays that grow, remembered fractions |
+| `if`, `switch`, loops with a known end, functions, `Math.random()` | Classes, recursion, `async` |
+| Clicks on buttons and other elements; checkboxes, radio buttons, dropdowns | Typed text, sliders, keys, mouse position |
+| Two timers, 200 ms or slower, that can start and stop | `setTimeout`, faster timers, dates |
+| Changing text, classes, simple styles, `hidden`, `disabled`; making elements while the page loads | Adding or removing elements later |
 | Your own CSS and layout | `fetch`, storage, libraries, frameworks |
+
+**Will your app compile?** We wrote 20 ordinary small apps before looking at the limits: to-do list, quiz, stopwatch, shopping cart and so on. 15 of them compile unchanged, 2 more after doing what the message says, and 3 can never work, because they read typed text or a slider. Expect less from an app of your own. The compiler was improved with these 20 at hand: at first 2 of them compiled, and of ten new ones tried later, also 2 at first. The apps are in `test/wild/`.
 
 The full list, with something to write instead for each item: [docs/SUPPORTED.md](docs/SUPPORTED.md).
 

@@ -219,20 +219,20 @@ pre span { white-space: nowrap; }
   <h2>What works, and what doesn’t</h2>
   <div class="cols">
     <div><h3>Works</h3><ul>
-      <li>Whole numbers, true and false, fixed texts, arrays of a fixed length</li>
-      <li><code>if</code>, loops, functions, <code>Math.random()</code></li>
-      <li>Clicks on buttons, checkboxes, radio buttons, dropdowns</li>
-      <li>One timer, 200 ms or slower</li>
-      <li>Changing text, classes, <code>hidden</code> and <code>disabled</code></li>
+      <li>Whole numbers, true and false, fixed texts, objects and arrays of a fixed size</li>
+      <li><code>if</code>, <code>switch</code>, loops, functions, <code>Math.random()</code></li>
+      <li>Clicks, checkboxes, radio buttons, dropdowns</li>
+      <li>Two timers, 200 ms or slower, that can start and stop</li>
+      <li>Changing text, classes, <code>hidden</code> and <code>disabled</code>, and making elements while the page loads</li>
     </ul></div>
     <div><h3>Doesn’t</h3><ul>
-      <li>Text that people type</li>
+      <li>Text that people type, and sliders</li>
       <li><code>fetch</code>, storage, dates</li>
-      <li>Adding or removing elements</li>
-      <li>Objects, growing arrays, remembered fractions</li>
+      <li>Adding or removing elements after the page has loaded</li>
+      <li>Growing arrays, remembered fractions</li>
       <li>The keyboard and mouse position, beyond pressing buttons</li>
-    </ul><p>If your app needs one of these, the compiler stops and names the line. It does not guess.</p></div>
-    <div><h3>Browsers</h3><p>Made for Chrome and Edge. So far it is tested in Chromium 159, the browser engine they share, and not yet in Edge itself or on a real phone.</p><p>It does not work in Firefox or Safari today. Compiled pages say so there.</p></div>
+    </ul><p>If your app needs one of these, the compiler stops and names the line. If something could differ, it gives a warning.</p></div>
+    <div><h3>Browsers</h3><p>Made for Chrome and Edge. So far it is tested in Chromium 159, the browser engine they share, and not yet in Edge itself or on a real phone.</p><p>It does not work in Firefox or Safari today. Compiled pages say so there.</p><p>Quick presses can get lost or change places. On a slow computer that can happen to presses a second or two apart.</p></div>
   </div>
   <p class="lead cost"><strong>It costs size.</strong> The tic-tac-toe example grows from {{TTT_IN}} to {{TTT_OUT}} ({{TTT_GZIP}} compressed). Would you build your bank this way? Please don’t. It is here to find out how far CSS has come.</p>
 </section>
@@ -250,6 +250,7 @@ pre span { white-space: nowrap; }
 
 <section class="band last">
   <h2>Paste your own small app. See if it survives.</h2>
+  <p class="lead">It may not. Of 20 ordinary small apps, written before looking at the limits, 15 compile unchanged and 2 more after doing what the message says. The other 3 read typed text or a slider, and that can never work. The compiler was improved on those 20, so expect less from a new one.</p>
   <a class="push" href="playground.html">Open the playground</a>
   <footer><a href="playground.html#example=tictactoe">Tic-tac-toe source</a><a href="check.html">JavaScript check</a><!--if REPO--><a href="{{REPO}}">Source code</a><!--/if--></footer>
 </section>

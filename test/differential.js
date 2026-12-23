@@ -141,7 +141,8 @@ const endTransitions = page => page.evaluate(() => {
 });
 
 const isElement = x => x.type === 1 && !x.pseudo && !SKIP.has(x.name);
-const isSwitch = x => x.name === 'I' && 'popover' in x.attrs && x.kids.every(k => !isElement(k));
+const isCover = x => x.name === 'LABEL' && /^offscript-/.test(x.attrs.for ?? '');   // lies over things that can be clicked
+const isSwitch = x => isCover(x) || x.name === 'I' && 'popover' in x.attrs && x.kids.every(k => !isElement(k));
 /** Element children that can correspond to elements of the original. */
 // <o-...> tags are the compiler's own wrappers: look through them.
 const elementKids = x => x.kids.filter(k => isElement(k) && !isSwitch(k))
