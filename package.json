@@ -1,0 +1,30 @@
+{
+  "name": "offscript",
+  "version": "0.1.0",
+  "description": "Compile small JavaScript apps to pages of only HTML and CSS",
+  "type": "module",
+  "license": "MIT",
+  "exports": "./src/index.js",
+  "bin": {
+    "offscript": "bin/offscript.js"
+  },
+  "files": [
+    "src",
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1 test/"
+  },
+  "dependencies": {
+    "acorn": "^8.19.2",
+    "parse5": "^8.1.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

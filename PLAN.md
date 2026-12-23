@@ -27,33 +27,34 @@ app.html -> front end -> symbolic interpreter -> expression graph -> range analy
                                                                       need splitting)   variable)
 ```
 - **Symbolic interpreter.** Runs top-level code for real at compile time (to find starting values, elements and listeners), then runs each handler once with unknown values, producing one formula per state variable: `next = f(state, event)`.
+- **Remixing.** Every compiled page keeps its original source in a comment, and the playground turns any app into a link.
 - **Runtime.** The design in `docs/research/technical.md`: popover switches as click sources, a queue, a frame-gated scheduler, and paused animations as memory. Reference code: `/home/claude/spike2/gen5.js`, `compile2.js`.
 
 ## Supported JavaScript (version 1)
 | Area | In | Out (clear error) |
 |---|---|---|
 | Values | whole numbers, booleans, strings from a known set, fixed-size arrays of these (nested allowed for constants) | fractions in state, objects as state, growing arrays, null/undefined arithmetic |
-| Statements | let/const, if/else, switch, `for` with a known length, `for...of` over fixed arrays, break/continue, early return, `?:`, `&& \|\| !`, `+= ++` etc. | while loops of unknown length, try, async, classes, generators |
+| Statements | let/const, if/else, `for` with a known length, `for...of` over fixed arrays, break/continue, early return, `?:`, `&& \|\| !`, `+= ++` etc. | while loops of unknown length, try, async, classes, generators |
 | Functions | declarations, arrows, parameters, return values, closures over constants | recursion |
 | Math | floor, trunc, round, ceil, abs, min, max, random (see below), `%` | everything else |
 | Finding elements | getElementById, querySelector(All) with simple selectors, `forEach`, `dataset` | anything created at run time, innerHTML |
-| Events | `onclick=""`, `addEventListener('click')`, `.onclick =`, `setInterval` at 200 ms or slower with a literal delay; checkbox/radio/select `change` with `.checked`/`.value` | typed text, keyboard, mouse position, setTimeout, clearInterval |
-| Changing the page | `textContent`/`innerText` (numbers, strings, templates, `padStart(2,'0')`, `(n/100).toFixed(2)`), `hidden`, `disabled`, `classList.toggle/add/remove`, `className` from known strings, `style.x` from known strings or number + unit | attributes, DOM structure |
+| Events | `onclick=""`, `addEventListener('click')`, `.onclick =`, one `setInterval` at 200 ms or slower with a literal delay; checkbox/radio/select `change` with `.checked`/`.value` | typed text, keyboard, mouse position, setTimeout, clearInterval |
+| Changing the page | `textContent` (numbers, strings, templates), `hidden`, `disabled`, `classList.toggle/add/remove` | `className`, `style`, attributes, DOM structure, classes on `body`/`html` |
 
-`Math.random()` becomes a small generator kept in state, stirred by a slow free-running animation. That animation is only emitted when the app uses randomness.
+`Math.random()` becomes a small generator kept in state, started from CSS `random()` so each visit differs. Without `random()` in the browser it still works, with the same sequence each visit.
 
 ## Global constraints
 - Node >= 20, ES modules, plain JavaScript with JSDoc types. Runtime dependencies: `acorn`, `parse5` only. Dev: `esbuild`. Tests: `node:test` and Playwright at `/opt/npm-tools/node_modules/playwright` (`PLAYWRIGHT_BROWSERS_PATH=/tmp/brw`), resolved through `test/browser.js` so a normal install also works.
 - Output contains zero `<script>`, zero `on*=` attributes, zero `javascript:` URLs. The compiler checks its own output and throws if this fails.
 - **Never silently wrong.** Unsupported code is a `CompileError` with line, column and a hint. Known precision or size risks are warnings.
-- Limits: warn above 1,500 temporaries, refuse above 8,000. Displayed numbers are exact to +-2,000,000,000.
-- Chrome and Edge are supported. Others see a plain message, itself pure CSS.
+- Limits (split halves count separately): warn above 1,500 temporaries, refuse above 8,000. Displayed numbers are exact to +-2,000,000,000.
+- Tested in Chromium 159. Chrome and Edge are the target; Edge and real devices are unconfirmed until Gate 3. Others see a plain message, itself pure CSS.
 - Buttons stay real `<button>` elements. Focus styles are never removed.
 - Licence: MIT. Copy no x86CSS code (GPL-3.0) and no Doom code (AGPL); reading for ideas is fine. Credit Jane Ori, Lyra Rebane, Shu Ding and Patrick Brosset.
 - No agent publishes, pushes, posts, or creates accounts.
 
 ## Review focus: what is most likely to bite a real person
-1. A handler that changes state but forgets to redraw: original shows stale text, ours shows fresh text. Expected: a warning naming the handler.
+1. A handler that changes state but forgets to redraw. Expected: the same stale text as the original.
 2. Dividing or `%` by a value that can be 0. Expected: a warning with the line.
 3. An app slightly outside the subset. Expected: an error that says what to write instead, never a broken page.
 4. Existing page CSS using class names or `body > ...` selectors that our wrappers disturb. Expected: looks the same; wrappers use `display:contents`.
@@ -61,91 +62,46 @@ app.html -> front end -> symbolic interpreter -> expression graph -> range analy
 
 ---
 
-# Part 2. Implementation tasks
+# Part 2. Implementation (version 2, after independent review)
 
-Each task: write failing tests first, build, run the whole suite, commit on branch `build`, write `docs/reports/task-N.md` (what was built, evidence, doubts, surprises for the journey). A separate reviewer checks it.
+The review is in `docs/reviews/plan-review.md`. Its findings are **binding requirements** for the task that owns the area. Exact interfaces are in `docs/CONTRACT.md`.
+
+### What the review changed
+| Finding | Change |
+|---|---|
+| C1 Comparisons wrong for fractions, conditions not converted to 0/1 | New formulas; the interpreter normalises every condition |
+| C2 Stored fractions lose digits | Fractions are never stored; range analysis tracks "is a whole number" |
+| C3 Tests would miss bugs in the generated CSS | Tens of thousands of expressions are checked inside a real browser; known bugs are planted to prove the tests catch them |
+| C4 Forgotten `render()` would show different text | Page writes are derived only when proven safe, otherwise stored. No warning needed: the result is right |
+| I1, I2 Randomness | CSS `random()` as a seed, and a boot event for load-time shuffles. Idle cost 0% instead of 39% |
+| I3 Browser message | Based on whether memory works, not on feature lists |
+| I4 Page styling | Same-specificity rewriting, transparent wrappers |
+| I5 Loops of listeners | Grouped into one event with arguments |
+| I6 Snake | Judged by speed on a slowed-down computer, starting at 8x8 and 500 ms |
+| I7 Task 1 too big | Split in three; the test rig starts at the same time |
+| I8 Scope | Cut for v1: `className`, `style.x`, `innerText`, `toFixed`, `padStart`, `switch`, nested changing arrays, more than one timer |
+| I9 Remixing | Shareable playground links, original source kept in every page, "start from this" links |
+| I10 Claims | Corrected in Part 3 |
 
 ### Files
-```
-src/index.js        compile()
-src/errors.js       CompileError, warning helper
-src/frontend.js     HTML + script -> { doc, program, elements, userCss }
-src/graph.js        shared expression nodes, folding, evaluate()
-src/interp.js       symbolic interpreter -> AppModel
-src/ranges.js       interval analysis
-src/emit.js         AppModel -> CSS
-src/runtime.js      queue, scheduler, memory CSS
-src/classes.js      rewrites user CSS for toggled classes
-bin/offscript.js    command line
-test/               unit, differential, fuzz
-examples/  site/  docs/  launch/
-```
+`src/`: index, errors, graph, ranges, emit, runtime, frontend, interp, classes, assemble. `bin/offscript.js`. `test/`. `examples/`. `site/`. `docs/`. `launch/`.
 
-### Shared interfaces
-```js
-compile(html, { filename='app.html', fallback=true } = {})
-  // -> { html, report }
-  // report: { stateVars, temporaries, bytesIn, bytesOut, bytesGzip, events, timers, warnings:[{message,line,column,hint}] }
-class CompileError extends Error { line; column; hint }   // message has no line prefix; CLI adds it
+`compile(html, { filename='app.html', fallback=true, embedSource=true }) -> { html, report }`
+`report: { stateVars, temporaries, longestChain, bytesIn, bytesOut, bytesGzip, events, timers, warnings }`
+`CompileError { message, line, column, hint }`
 
-// graph.js
-class Graph { constant(v); state(name); input(name); op(name, ...nodes) }
-evaluate(node, { state, input }) -> number | string      // plain-JS meaning of the graph; the tests rely on it
+### Tasks
+Every task: failing test first, commit only your own files, report in `docs/reports/`, then a separate reviewer.
 
-// AppModel (interp.js -> emit.js)
-{ graph,
-  state:   Map name -> { init, type:'int'|'bool'|'str', strings?:string[] },
-  next:    Map name -> node,                 // uses input 'ev', 'a0'..'aN'
-  sources: [{ id, kind:'click'|'timer'|'change', element?, ms?, ev, args:number[] }],
-  slots:   [{ element, prop:'text'|'hidden'|'disabled'|'class'|'style', name?, parts|node }] }
-```
-**Page writes.** A write inside a function that reads only state ("view function", such as `render()`) is *derived*: computed from state, no memory used. Any other write (`count++; out.textContent = count`) is stored as extra hidden state. Both must match the original.
-
-**Toggled classes.** CSS cannot add a class. For each toggled class, copy the user's rules that mention it, replace `.on` with that element's selector, and wrap them in `@container style(--k3:1)`.
-
-**Disabled.** The visual state is styled, and the handler becomes a no-op while the condition is true, so keyboard use matches too.
-
-### Task 1. Core compiler
-Everything in `src/`, `bin/`, unit tests, and `test/browser.js`. One agent, because these files share one design.
-- [ ] Graph: `evaluate` agrees with JavaScript for every operator over -20..20, including negative `%`, `floor`, `round` at .5
-- [ ] Interpreter: each row of the "In" column has a passing test; each entry in "Out" has a test asserting `CompileError`, a correct `line`, and a non-empty `hint`
-- [ ] Emitter and runtime: compiled counter works in Chromium with JavaScript disabled by mouse, tap, Enter and Space
-- [ ] Ranges: `n = (n + 1) % 10` is not split; an unbounded counter is
-- [ ] Precision: typing 12345678 in the spike's calculator shows 12345678
-- [ ] Review-focus items 1, 2, 4 and 5 each have a test
-- [ ] Output self-check; fallback message for unsupported browsers
-- [ ] CLI: `offscript in.html -o out.html`, `--report`, exit code 1 with `file:line:col message` and a code frame on error
-
-**Done when:** the three spike apps in `/home/claude/spike/apps` compile unchanged and match for 300 random clicks each.
-
-### Task 2. Truth machine
-`test/differential.js`, `test/fuzz.js`. Separate author from Task 1, so the same misunderstanding is not made twice.
-- [ ] `runDifferential(appPath, { clicks, seed, gapMs })`: same random events to the original and to the compiled page (JavaScript disabled). Compares **visible results**: text, visibility, class effects through computed styles, disabled.
-- [ ] Program fuzzer: random valid programs from the supported subset. Fast mode compares `evaluate(graph)` with really running the JavaScript (2,000 programs). Browser mode compiles and clicks (60 programs).
-- [ ] Every failure is shrunk, saved under `test/regressions/`, and reported. Compiler bugs go back to a fixer, not patched in the harness.
-
-### Task 3. Examples
-`examples/`: `counter`, `calculator`, `tictactoe`, `pizza` (order form: options, quantities, running price), `memory` (match pairs, uses randomness), `snake` (timer game, on-screen arrow buttons).
-- [ ] Each reads like code a normal developer would write, runs uncompiled, compiles with no warnings, and passes 300 differential clicks (timers: tick by tick)
-- [ ] Good-looking, distinct, usable at 360 px wide
-- [ ] Snake gate: under 1,500 temporaries and no lost ticks at its chosen speed. If it fails, shrink the board; if it still fails, drop it and say so in the journey
-
-### Task 4. Site and playground
-- [ ] `site/index.html`: no JavaScript. Leads with a live demo you can click, source beside output, "turn it off yourself" steps, honest limits, credits
-- [ ] `site/playground.html`: edit, compile, preview in a sandboxed iframe **without** `allow-scripts`, download, readable errors
-- [ ] Test: load `index.html` with JavaScript disabled and play a full game
-
-### Task 5. Docs
-- [ ] `README.md`: pitch, picture, 60-second start, what works, what does not, browsers, credits, that AI built it
-- [ ] `docs/SUPPORTED.md`: generated from or checked against tests
-- [ ] `docs/HOW-IT-WORKS.md`: for a curious person who is not a CSS expert; ends with "why not just compile to C and run it on x86CSS?", with measured numbers or none
-
-### Task 6. Launch kit
-- [ ] `launch/` footage recorded from the real compiled pages with JavaScript disabled, post drafts, objection answers, checklist
-
-### Task 7. Final check
-- [ ] A fresh agent that built nothing: installs from the packed tarball, writes three new apps from the README alone, tries to break it, checks every public claim against evidence
-- [ ] Fixes, full suite, final journey entry
+- [ ] **1a. Back end** (`graph ranges emit runtime errors`). Tested from hand-written AppModels and the in-browser expression fuzz (50,000 expressions: fractions, negatives, 99,999, 10^6, 2x10^9, string choices). Counter works by mouse, tap, Enter, Space, timer, checkbox, select. Switches scoped so the page's own popovers survive.
+- [ ] **1b. Front end** (`frontend interp classes`). Every supported feature has a test; every unsupported one has a test asserting the error, its line and its hint. 2,000 random programs: `evaluate(graph)` equals really running the JavaScript.
+- [ ] **1c. Join** (`index assemble bin`). The three spike apps compile unchanged and match for 300 clicks each. Output self-check. Friendly command line.
+- [ ] **2. Truth machine** (`test/differential.js`, `test/fuzz-browser.js`). Built by someone else, starting beside 1a. Compares stored state **and** visible result after every event. Must fail on at least five planted bugs.
+- [ ] **3. Examples:** counter, calculator, tictactoe, pizza, memory, snake. No warnings, 300 matching clicks each, good on a 360 px screen. Snake gate: no lost ticks and no mismatches at 4x slowdown.
+- [ ] **4. Site and playground.** The landing page demo is compiled by offscript. The playground keeps the source in the link.
+- [ ] **5. Docs.** README, SUPPORTED, HOW-IT-WORKS.
+- [ ] **6. Launch kit.**
+- [ ] **7. Fresh-eyes check** by an agent that built nothing, then fixes.
 
 ---
 
@@ -160,7 +116,7 @@ Web developers on X and Hacker News who will try to prove it fake. Design for th
 | Gate | What | Continue if | If not |
 |---|---|---|---|
 | 1 | Show 5 developers the page with no explanation. Ask "what is this doing?" and "what would you do with it?" | 4 of 5 explain it correctly within a minute; 3 try to break it or send it to someone | Fix the first ten seconds of the page |
-| 2 | One low-key post: a 10 to 15 second clip, no link | Replies are "how?" or "fake" rather than silence, compared with the account's usual posts | Change the demo in the clip, try once more |
+| 2 | One low-key post: a 10 to 15 second clip, no link | Replies are "how?" or "fake" rather than silence | Change the demo in the clip, try once more |
 | 3 | Real devices: one Android phone, one Windows PC, one Mac, in Chrome or Edge | All demos work | Fix or list as unsupported |
 
 The thresholds are judgement calls, not research.
@@ -183,7 +139,7 @@ The owner must record this in a real browser: the settings toggle is the proof, 
 Avoid "I made a website where..." and any "first ever".
 
 ## Timing
-- Not now: 23 December to early January is quiet, and x86CSS showed this topic can reach the Hacker News front page (275 points), so the slot is worth waiting for.
+- Not now: 23 December to early January is probably quiet *(assumption)*, and x86CSS showed this topic can reach the Hacker News front page (275 points), so the slot is worth waiting for.
 - Gates 1 to 3: 4 to 10 January 2027. Launch: Tuesday 12 to Thursday 14 January, morning US Eastern *(assumption: common practice, not verified)*.
 - X first. Hacker News the same day or the next. Then reply for several hours.
 - **Risk of waiting:** someone else ships it. If something similar appears, launch at once.
@@ -192,23 +148,25 @@ Avoid "I made a website where..." and any "first ever".
 | They say | We say |
 |---|---|
 | Why? | To see how far CSS has come. Don't ship your bank on it. |
-| Chrome only | Yes. The memory trick does not work in Firefox or Safari today. |
+| Chrome only | Yes, Chrome and Edge. The memory trick does not work in Firefox or Safari today. |
 | It's the checkbox trick | That needs one element per situation. This stores numbers and calculates new ones. |
 | Just use x86CSS | You can, by going through C and an emulated processor. This keeps your buttons and layout. |
 | zero-js did this | It compiles its own language and recalculates from inputs. This takes JavaScript and remembers. Both are worth a look. |
 | The clicking does the work | A click only says "something happened". CSS decides the move. Timers run with no click at all. |
-| AI wrote it | Yes, and the notebook shows how, mistakes included. Every example is checked against the original JavaScript. |
+| AI wrote it | Yes, and the notebook shows how, mistakes included. Every example is checked against the original JavaScript (exact count and command in the README). |
 
-Show HN expects you to be able to discuss the work. Read `docs/HOW-IT-WORKS.md` first; it is written for that.
+**Gate 4, before Hacker News.** Show HN expects you to be able to discuss the work. Read `docs/HOW-IT-WORKS.md`, then explain in your own words how CSS remembers a number. If that is not comfortable yet, launch on X only.
 
 ## How we will know
 | | Weak | Good | Great |
 |---|---|---|---|
-| After 48 hours: views on the clip | under 10x your usual post | 10-50x | over 50x |
+| After 48 hours: replies asking how, or trying to disprove it | under 5 | 20+ | 100+ |
 | Hacker News points | under 20 | 50+ | 200+ |
 | **People who made their own app with it** | 0 | 3+ | 15+ |
 
 These are targets I set, not forecasts. The last row matters most: remixes are what separate a building block from a stunt.
+
+**The invitation.** Every post ends the same way: *paste your own small app and see if it survives.* Neither x86CSS nor zero-js offers that for ordinary JavaScript.
 
 **First 48 hours:** answer every bug report, fix the easy ones the same day, repost the best remix. **After:** publish the journey as an article; next features by demand.
 

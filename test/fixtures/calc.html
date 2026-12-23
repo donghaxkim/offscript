@@ -1,0 +1,43 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><style>body{font:20px sans-serif;margin:24px}button{font:20px sans-serif;width:52px;height:44px;margin:2px}#screen{width:226px;height:40px;text-align:right;font-size:32px;border-bottom:1px solid}</style></head><body><div id="screen"></div>
+<div><button onclick="digit(7)">7</button><button onclick="digit(8)">8</button><button onclick="digit(9)">9</button><button onclick="setOp(4)">/</button></div>
+<div><button onclick="digit(4)">4</button><button onclick="digit(5)">5</button><button onclick="digit(6)">6</button><button onclick="setOp(3)">x</button></div>
+<div><button onclick="digit(1)">1</button><button onclick="digit(2)">2</button><button onclick="digit(3)">3</button><button onclick="setOp(2)">-</button></div>
+<div><button onclick="clearAll()">C</button><button onclick="digit(0)">0</button><button onclick="equals()">=</button><button onclick="setOp(1)">+</button></div>
+<p id="err">Error</p>
+<script>
+const MAX = 99999999;
+let shown = 0, stored = 0, op = 0, fresh = true, error = false;
+function digit(d) {
+  if (error) return;
+  if (fresh) { shown = d; fresh = false; }
+  else if (shown < 10000000) shown = shown * 10 + d;
+  render();
+}
+function compute() {
+  if (op === 1) return stored + shown;
+  if (op === 2) return stored - shown;
+  if (op === 3) return stored * shown;
+  if (op === 4) return shown === 0 ? MAX + 1 : Math.trunc(stored / shown);
+  return shown;
+}
+function apply() {
+  const r = compute();
+  if (r > MAX || r < -MAX) { error = true; shown = 0; }
+  else { shown = r; stored = r; }
+  fresh = true;
+}
+function setOp(o) {
+  if (error) return;
+  if (!fresh) apply();
+  stored = shown;
+  op = o;
+  render();
+}
+function equals() { if (error) return; apply(); op = 0; render(); }
+function clearAll() { shown = 0; stored = 0; op = 0; fresh = true; error = false; render(); }
+function render() {
+  document.getElementById('screen').textContent = shown;
+  document.getElementById('err').hidden = !error;
+}
+render();
+</script></body></html>
