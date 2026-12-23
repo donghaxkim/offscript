@@ -223,7 +223,7 @@ class Analysis extends Interpreter {
 
   runGroup(group) {
     const columns = this.columns = new Columns(this, group.members.length);
-    const changes = new Map(), texts = new Map(), stale = new Set();
+    const changes = Object.assign(new Map(), { places: new Map() }), texts = new Map(), stale = new Set();
     const depth = this.branches.length;
     const run = () => {
       const log = this.branches.at(-1).log;
@@ -242,7 +242,7 @@ class Analysis extends Interpreter {
         if (cell.flag) { if (this.decide(cell.value.node) !== 1) stale.add(cell.flag); continue; }
         if (this.derived.has(cell) || cell.value === log.get(cell)) continue;
         if (isText(cell)) { texts.set(cell, cell.value); continue; }
-        for (const [state, node] of this.representation(cell).encode(cell.value)) changes.set(state, node);
+        for (const [state, node] of this.representation(cell).encode(cell.value)) { changes.set(state, node); changes.places.set(state, cell.at); }
       }
     };
     this.rehearse(() => { try { run(); } catch (error) {
@@ -525,6 +525,7 @@ class Analysis extends Interpreter {
         if (!real.length) continue;
         events.push(new Map(real));
         const ev = events.length;
+        for (const [id] of real) if (changes.places.has(id)) (state[order.get(id)].places ??= {})[ev] = this.page.position(changes.places.get(id));
         group.members.forEach((m, row) => {
           const args = columns.list.map(c => c[row]);
           if (kind === 'timer') found.push({ kind, ms: m.ms, ev, args });
