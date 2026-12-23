@@ -109,6 +109,25 @@ async function snapshot(cdp) {
   return { body, byId: new Map(nodes.map(x => [x.id, x])) };
 }
 
+/**
+ * Brings every CSS transition of the page itself to its end, and finite animations too. The two pages never start them at
+ * the same moment, so a picture halfway says nothing; the end says everything. Endless animations stand still at their
+ * start. The compiled page's own machinery, in <o-...> elements, is left alone: that is what is being tested.
+ */
+const endTransitions = page => page.evaluate(() => {
+  const own = new Set(['offset', 'computedOffset', 'easing', 'composite']);
+  const isMemory = x => x instanceof CSSAnimation && x.effect.getKeyframes().every(k => Object.keys(k).every(name => own.has(name) || name.startsWith('--')));
+  // Ending one can start another: a colour that a child inherits, and fades as well.
+  for (let turn = 0; turn < 30; turn++) {
+    const moving = document.getAnimations().filter(x => (x instanceof CSSTransition || x instanceof CSSAnimation) &&
+      !x.effect?.target?.localName.startsWith('o-') && !isMemory(x) && x.playState !== 'finished' && !(x.playState === 'paused' && x.currentTime === 0));
+    if (!moving.length) return;
+    for (const x of moving) {
+      if (x.effect.getComputedTiming().endTime === Infinity) { x.pause(); x.currentTime = 0; } else x.finish();
+    }
+  }
+});
+
 const isElement = x => x.type === 1 && !x.pseudo && !SKIP.has(x.name);
 const isSwitch = x => x.name === 'I' && 'popover' in x.attrs && x.kids.every(k => !isElement(k));
 /** Element children that can correspond to elements of the original. */
@@ -360,13 +379,8 @@ export async function runDifferential(o) {
     if (problems.length) { mismatches = problems.slice(0, 10); return result(); }
     log.push(`${pairs.length} elements paired${timers ? `, timer every ${timers.ms} ms` : ''}`);
 
-    const seeA = async () => {
-      // One picture per tick is kept of the original. Taken right after the tick, it would show the first moment of
-      // every CSS transition, which the compiled page shows for one frame only. So let them end first.
-      if (timers) await A.page.evaluate(() => { for (const x of document.getAnimations()) if (x instanceof CSSTransition) x.finish(); });
-      return view(await snapshot(A.cdp), pairs, 'o');
-    };
-    const seeB = async () => view(await snapshot(B.cdp), pairs, 'c');
+    const seeA = async () => { await endTransitions(A.page); return view(await snapshot(A.cdp), pairs, 'o'); };
+    const seeB = async () => { await endTransitions(B.page); return view(await snapshot(B.cdp), pairs, 'c'); };
     const differ = (a, b) => diffViews(a, b, pairs, { geometry, tolerance });
     const fail = (list, note) => {
       mismatches = list.slice(0, 10);
@@ -528,6 +542,7 @@ async function pixelDiff(browser, A, B) {
   const shots = [];
   for (const side of [A, B]) {
     await side.page.evaluate(() => { document.activeElement?.blur?.(); scrollTo(0, 0); });
+    await endTransitions(side.page);
     // Never pass animations:'disabled' here: it cancels infinite animations, and the
     // compiled page keeps its memory in one. The screenshot would show a wiped app.
     shots.push(await side.page.screenshot({ fullPage: true, caret: 'hide' }));

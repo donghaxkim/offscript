@@ -21,6 +21,10 @@ export const PLANTS = [
     from: 'counter-reset:v 1234567}', to: '--big:1234567;counter-reset:v calc(var(--big))}\n@property --big{syntax:"<number>";inherits:false;initial-value:0}', expect: /span#num\[\d\]\n    text: expected "1234567"/ },
   { name: 'disabled button still works from the keyboard', base: 'kit',
     from: 'interactivity:inert;', to: '', expect: /span#went\[\d\]\n    text|button#go\[\d\]\n    disabled/, clicks: 250 },
+  { name: 'wrong colour with a transition', base: 'kit', style: '#box{transition:background-color .6s}',
+    from: '#box{background:#c33}', to: '#box{background:#c43}', expect: /span#box\[\d\]\n    background-color: expected "rgb\(204, 51, 51\)", got "rgb\(204, 68, 51\)"/ },
+  { name: 'a class that never arrives, with a transition longer than the rig waits', base: 'kit', style: '#box{transition:background-color 9s}',
+    from: 'body:has(#p-mark:popover-open) #box{', to: 'body:has(#p-none:popover-open) #box{', expect: /span#box\[\d\]\n    background-color: expected "rgb\(204, 51, 51\)", got "rgb\(221, 221, 221\)"/ },
   { name: 'leftover script', base: 'kit',
     from: '</body>', to: '<script>1</script></body>', expect: /no JavaScript/ },
   { name: 'timer runs slow and loses ticks', base: 'tick',
@@ -35,6 +39,7 @@ export async function pair(base) {
 
 export async function plant(p) {
   const good = await pair(p.base);
+  if (p.style) for (const side of ['originalHtml', 'compiledHtml']) good[side] = good[side].replace('</style>', () => `${p.style}</style>`);
   if (!good.compiledHtml.includes(p.from)) throw new Error(`plant "${p.name}" no longer applies`);
   return { originalHtml: good.originalHtml, compiledHtml: good.compiledHtml.replace(p.from, () => p.to) };
 }

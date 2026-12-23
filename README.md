@@ -110,7 +110,7 @@ It does not work in Firefox or Safari. Compiled pages show a message there.
 - **Screen readers** may announce buttons as "collapsed" or "expanded", because a button opens an invisible panel. No screen reader has been tested.
 - **Text that the app sets** cannot be selected or copied.
 - **Reloading** starts the app again. Nothing is saved.
-- **Large numbers** are shown exactly up to 2,000,000,000. Past that there is no warning.
+- **Large numbers** are shown exactly up to 2,000,000,000. The compiler warns when a number can really get there, for example by multiplying. It does not warn about a counter that goes up in small steps.
 
 ## How it is tested
 

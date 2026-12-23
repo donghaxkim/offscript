@@ -133,6 +133,15 @@ test('ticks with CSS transitions: the end is compared, and a bug in one square i
   assert.match(formatReport(bad), /never saw tick 2,5/);
 });
 
+test('slow fades, inherited fades and moving parts do not disturb the comparison, from the first click on', async () => {
+  const originalHtml = `<!DOCTYPE html><style>*{transition:all .7s ease-in}.box.on{color:red;transform:scale(1.4) rotate(9deg);width:200px}.box{color:blue;width:90px}i{animation:turn 1s infinite;display:inline-block}
+    @keyframes turn{to{transform:rotate(1turn)}}.in{animation:come 2s}@keyframes come{from{opacity:0}}</style>
+    <button id="b">b</button><div id="x" class="box">text <b>in <u>it</u></b> <span id="n">0</span></div><i>o</i><p class="in">p</p>
+    <script>let n = 0; document.getElementById('b').onclick = () => { n++; document.getElementById('n').textContent = n; document.getElementById('x').classList.toggle('on', n % 2 === 1); };</script>`;
+  const r = await run({ originalHtml, compiledHtml: compile(originalHtml).html, clicks: 15 });
+  assert.ok(r.ok, formatReport(r));
+});
+
 test('trying a disabled button with the keyboard scrolls both pages alike', async () => {
   const html = `<!DOCTYPE html><button id="b">b</button><p id="s" style="position:sticky;top:0">sticky</p><div style="height:900px"></div><button id="c">c</button><div style="height:900px"></div>
     <script>document.getElementById('c').disabled = true;</script>`;
