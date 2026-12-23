@@ -61,10 +61,10 @@ draw();</script>`,
 $('s').onchange = r; $('t').onchange = r; $('u').onchange = r;</script>`,
   'clicks on things that are no buttons: borders, padding, layers, table cells, a scrolling list, lines of text': `<!DOCTYPE html><style>body{font:16px sans-serif;margin:6px}
 li{padding:6px 12px;border:5px solid gray;margin:4px}li b{position:relative;z-index:3;background:gold}li:first-child{color:green}li:last-child{color:blue}li>:first-child{font-style:italic}li>:last-child{text-decoration:underline}li>:only-child{letter-spacing:2px}
-li *+*{font-size:20px}li>:nth-child(2){opacity:.5}.on{background:pink}.pos{position:absolute;right:10px;top:10px;width:60px;height:40px;border:3px solid}.box{height:70px;overflow:auto;position:relative}.center{display:flex;align-items:center;justify-content:center;height:60px;border:1px solid}
-td{border:1px solid;padding:4px 10px}.mid{border-radius:50%;padding:8px;transform:rotate(3deg)}label{color:red;padding:30px}</style>
+li *+*{font-size:20px}li>:nth-child(2){opacity:.5}.on{background:pink}.pos{position:absolute;right:10px;top:10px;width:60px;height:40px;background:#eee}.box{height:70px;overflow:auto;position:relative}.center{display:flex;align-items:center;justify-content:center;height:60px;border:1px solid}
+td{border:1px solid;padding:4px 10px}.round{border-radius:50%;width:70px;height:70px;border:4px solid}.mid{padding:8px;transform:rotate(3deg)}label{color:red;padding:30px}</style>
 <ul><li><b>one</b></li><li>two <i>x</i> <u>y</u></li><li></li></ul><div class="pos k">pos</div><div class="box"><p class="k">p1</p><p class="k">p2</p><p class="k">p3</p></div>
-<div class="center k"><span>middle</span></div><table><tr><td>a</td><td>b <b>c</b></td></tr></table><p>text <span class="k mid">inline</span> text <span class="k">more text to click</span></p><p id="o"></p>
+<div class="round k"></div><div class="center k"><span>middle</span></div><table><tr><td>a</td><td>b <b>c</b></td></tr></table><p>text <span class="k mid">inline</span> text <span class="k">more text to click</span></p><p id="o"></p>
 <script>${COUNT}const said = x => { n++; $('o').textContent = n + ' ' + x; }; document.querySelectorAll('li').forEach((li, i) => li.addEventListener('click', () => { li.classList.toggle('on'); said('li' + i); }));
 document.querySelectorAll('.k').forEach((e, i) => { e.onclick = function () { this.classList.toggle('on'); said('k' + i); }; });
 document.querySelectorAll('td').forEach((e, i) => e.addEventListener('click', event => said('td' + i + event.target.tagName)));</script>`,

@@ -313,8 +313,11 @@ function chooseEvent(rng, pairs, current) {
   if ((type === 'checkbox' || type === 'radio') && method === 'enter') method = 'space';
   const event = { target: i, method, element: p.path };
   if (CLICKABLE(p)) {
-    if (method === 'enter' || method === 'space') event.method = 'mouse';
     event.spot = [0.04 + rng() * 0.92, 0.04 + rng() * 0.92];
+    // A finger near the edge of something clickable hits that, by rules of the browser's own that differ between a label
+    // and a listener. So a tap goes to the middle, and only on elements with nothing clickable inside.
+    if (method === 'tap' && !pairs.some(x => x !== p && CLICKABLE(x) && x.path.startsWith(`${p.path} >`))) event.spot = null;
+    else event.method = 'mouse';
   }
   if (p.tag === 'SELECT') {
     event.method = 'select';
