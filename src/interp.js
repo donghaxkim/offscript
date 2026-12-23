@@ -1,0 +1,557 @@
+// Turns a page into an AppModel: a formula for every value that can change, per event.
+//
+// 1. Run the scripts once, as the browser does on load.
+// 2. Run every handler with unknown values for everything that can change. What can change is not known at first,
+//    so this repeats: each round, whatever a handler changed becomes unknown in the next, until nothing new appears.
+// 3. Find out which parts of the page are always up to date. Those are computed from the state; the others are
+//    remembered as they were last written, so a forgotten render() gives the same old text as the original.
+import { CompileError } from './errors.js';
+import { Graph, evaluate, isConst } from './graph.js';
+import { walk } from './frontend.js';
+import { isShadowedInAttribute } from './interp/attr-names.js';
+import { Columns, groupListeners, runCode, runListeners } from './interp/events.js';
+import { CannotShare, Interpreter, NotAView, SEED_STATE } from './interp/interpreter.js';
+import { RANDOM, control, isInForm, setListener } from './interp/library.js';
+import { CellRepresentation, TextRepresentation } from './interp/representation.js';
+import { STALE, Scope, UNDEFINED, UNSET, bool } from './interp/values.js';
+
+const MAX_ROUNDS = 400;
+const MANY_TEXTS = 80;
+
+export function interpret(page) {
+  const analysis = new Analysis(page);
+  analysis.load();
+  analysis.study();
+  return analysis.model();
+}
+
+class Analysis extends Interpreter {
+  constructor(page) {
+    super(page);
+    this.states = [];                    // { name, type, cell, role }, the index is the graph's state id
+    this.representations = new Map();    // cell -> how it is remembered
+    this.derived = new Map();            // page cell -> its value as a formula of the state
+    this.newState({ name: 'random seed' }, 'value', 'int');
+    this.rangeOfState.set(SEED_STATE, [0, RANDOM.modulo - 1]);
+  }
+
+  // ---------------------------------------------------------------- 1. loading
+
+  load() {
+    const { page } = this;
+    const atLoad = [];
+    for (const h of page.handlers) {
+      this.checkNames(h);
+      const value = { k: 'attribute', ast: h.ast };
+      if (h.element.tag === 'body' && h.event === 'load') atLoad.push(value);
+      else setListener(this, h.element, h.event, value, h);
+    }
+    for (const script of page.scripts) {
+      this.loadedUpTo = script.element.offset;
+      runCode(this, script.ast, this.globals, UNDEFINED, null);
+    }
+    this.loadedUpTo = Infinity;
+    for (const f of [...this.whenLoaded, ...atLoad]) {
+      if (f.k === 'attribute') runCode(this, f.ast, new Scope(this.globals), UNDEFINED, null);
+      else this.call(f, [], page.scripts[0]?.element.offset ?? 0);
+    }
+    this.afterLoad();
+  }
+
+  /** onclick="clear()" calls document.clear, not the user's function. Browsers do this silently; we do not. */
+  checkNames(handler) {
+    const declared = new Set();
+    for (const script of this.page.scripts) {
+      for (const s of script.ast.body) {
+        if (s.type === 'FunctionDeclaration') declared.add(s.id.name);
+        if (s.type === 'VariableDeclaration') for (const d of s.declarations) if (d.id.name) declared.add(d.id.name);
+      }
+    }
+    walk(handler.ast, node => {
+      for (const name in node) {
+        const child = node[name];
+        if (child?.type !== 'Identifier' && !Array.isArray(child)) continue;
+        if ((node.type === 'MemberExpression' && name === 'property' && !node.computed)) continue;
+        for (const x of [child].flat()) {
+          if (x?.type === 'Identifier' && declared.has(x.name) && isShadowedInAttribute(x.name, handler.element.tag, isInForm(handler.element))) {
+            this.fail(x, `Inside on${handler.event}="", \`${x.name}\` means the browser's own \`${x.name}\`, not yours.`, 'Give yours another name.');
+          }
+        }
+      }
+    });
+  }
+
+  afterLoad() {
+    if (this.lateErrors.length) throw this.lateErrors[0];
+    this.loading = false;
+    this.loadChecks = this.checks;
+    for (const cell of [...this.loadCells, ...this.slots.values()]) {
+      cell.loadValue = cell.value;
+      if (this.seed) cell.seeded = !isFixed(cell.value);
+    }
+    if (this.seed) {
+      this.seed.loadValue = this.seed.value;
+      this.seed.seeded = true;
+      this.representation(this.seed);
+      for (const cell of this.slots.values()) if (cell.seeded) this.representation(cell);
+    }
+    for (const [element, lists] of this.listeners) if (lists.change.length) control(this, element, element.offset);
+    this.groups = groupListeners(this);
+  }
+
+  // ---------------------------------------------------------------- 2. handlers
+
+  newState(cell, role, type) {
+    this.states.push({ cell, role, type });
+    const id = this.states.length - 1;
+    if (type === 'bool') this.booleans.add(this.graph.state(id).id);
+    return id;
+  }
+  representation(cell) {
+    let r = this.representations.get(cell);
+    if (!r) {
+      r = cell.slot?.prop === 'text' ? new TextRepresentation(this, cell) : new CellRepresentation(this, cell);
+      this.representations.set(cell, r);
+      if (cell === this.seed) r.places.set('value:int', SEED_STATE);
+      this.grew = true;
+      // Encoding the starting value also notes its kind and its texts.
+      cell.first = r.encode(cell.loadValue ?? cell.value);
+    }
+    return r;
+  }
+  onSeededRead(cell) { if (!this.representations.has(cell)) this.representation(cell); }
+
+  /** Remembers which texts a text variable can hold, so that `name + ' wins'` can be one of a few fixed texts. */
+  noteTexts(state, root) {
+    const all = this.valuesOfState.get(state);
+    if (all === null) return;
+    const found = new Set(all), seen = new Set(), stack = [root];
+    let known = true;
+    while (stack.length && known) {
+      const n = stack.pop();
+      if (seen.has(n)) continue;
+      seen.add(n);
+      if (isConst(n)) found.add(n.value);
+      else if (n.op === 'sel') stack.push(n.args[1], n.args[2]);
+      else {
+        const more = this.possibleValues(n);
+        if (more) for (const v of more) found.add(v);
+        else known = false;
+      }
+    }
+    if (known && found.size <= MANY_TEXTS && found.size === all?.size) return;
+    this.valuesOfState.set(state, known && found.size <= MANY_TEXTS ? found : null);
+    this.grew = true;
+  }
+
+  study() {
+    let settled = false;
+    for (let round = 0; ; round++) {
+      if (round > MAX_ROUNDS) this.fail(0, 'This program keeps finding new kinds of values.', 'Use numbers and a few fixed texts.');
+      this.grew = false;
+      const problem = this.round();
+      if (this.grew) continue;
+      if (problem) {
+        if (problem.group?.members.length > 1) { this.split(problem.group); continue; }
+        throw problem.error;
+      }
+      if (this.lateErrors.length) throw this.lateErrors[0];
+      if (settled) {
+        // The derived parts were assumed fresh in this round. Check that they still are.
+        const wrong = [...this.derived.keys()].filter(cell => !this.freshViews.get(cell));
+        if (!wrong.length) return;
+        for (const cell of wrong) { this.derived.delete(cell); this.neverDerive.add(cell); }
+        continue;
+      }
+      for (const [cell, value] of this.freshViews) if (!this.neverDerive?.has(cell)) this.derived.set(cell, value);
+      this.neverDerive ??= new Set();
+      settled = true;
+    }
+  }
+  split(group) {
+    this.groups.splice(this.groups.indexOf(group), 1, ...group.members.map((m, i) => ({ ...group, key: `${group.key} ${i}`, members: [m] })));
+  }
+
+  /** Runs every handler once with what we know now. Returns the first problem, if any. */
+  round() {
+    this.checks = [];
+    this.lateErrors = [];
+    this.outside.clear();
+    this.results = [];
+    for (const cell of [...this.loadCells, ...this.slots.values(), ...(this.seed ? [this.seed] : [])]) {
+      cell.flags = null;
+      cell.value = this.derived.get(cell) ?? this.representations.get(cell)?.current() ?? cell.loadValue;
+    }
+    this.studyViews();
+    let problem = null;
+    for (const group of [...this.groups]) {
+      try { this.results.push(this.runGroup(group)); }
+      catch (error) {
+        this.calls = []; this.literals = null;
+        this.columns?.close(); this.columns = null;
+        if (error instanceof CannotShare) { this.split(group); this.grew = true; continue; }
+        if (!(error instanceof CompileError)) throw error;
+        problem ??= { error, group };
+      }
+    }
+    this.freshViews = this.findFreshViews();
+    return problem;
+  }
+
+  runGroup(group) {
+    const columns = this.columns = new Columns(this, group.members.length);
+    const changes = new Map();
+    const stale = new Set();
+    this.rehearse(() => {
+      const log = this.branches.at(-1).log;
+      if (group.kind === 'click') {
+        // A disabled button does not react.
+        const off = columns.pick(group.members.map(m => this.isDisabled(m.element)));
+        const d = this.decide(off.node);
+        if (d === undefined) { this.enter(this.not(off.node)); runListeners(this, group, columns); this.leave(); }
+        else if (d === 0) runListeners(this, group, columns);
+      } else runListeners(this, group, columns);
+      this.settleArrays([...log.keys()]);
+      for (const cell of [...log.keys()]) {
+        if (cell.freshness) { if (this.decide(cell.value.node) !== 1) stale.add(cell); continue; }
+        if (this.derived.has(cell) || cell.value === log.get(cell)) continue;
+        for (const [state, node] of this.representation(cell).encode(cell.value)) changes.set(state, node);
+      }
+    });
+    columns.close();
+    this.columns = null;
+    return { group, columns, changes, stale, inputs: new Map(this.rangeOfInput) };
+  }
+
+  isDisabled(element) {
+    for (let p = element.parent; p; p = p.parent) if (p.tag === 'fieldset' && p.attrs.has('disabled')) return this.boolean(true);
+    return this.slots.get(`${element.key} disabled`)?.value ?? this.boolean(element.attrs.has('disabled'));
+  }
+
+  /**
+   * `cells = [0, 0, 0]` makes a new array. Nobody else can see the old one, so instead of remembering which array
+   * the variable points to, copy the new items into the old array.
+   */
+  settleArrays(changed) {
+    const listOf = value => (value.k === 'mixed' ? value.alternatives : [{ when: this.one, value }]);
+    const isNew = v => v.k === 'array' && !v.permanent;
+    const queue = changed.filter(cell => !cell.freshness && listOf(cell.value).some(x => isNew(x.value)));
+    if (!queue.length) return;
+    const holders = array => [...this.loadCells].filter(c => listOf(c.value).some(x => x.value === array));
+    while (queue.length) {
+      const cell = queue.shift();
+      const list = listOf(cell.value), home = cell.loadValue;
+      const say = (message, hint) => this.fail(cell.at, message, hint);
+      if (home?.k !== 'array') say(`\`${cell.name}\` starts without an array and gets one later.`, 'Give it an array of full size at the start.');
+      const n = home.items.length;
+      for (const { value } of list) {
+        if (value.k !== 'array') say(`\`${cell.name}\` can be an array or something else.`, 'Always keep an array in it.');
+        if (value.items.length !== n) say(`\`${cell.name}\` changes from ${n} to ${value.items.length} items. Arrays must keep their length.`, 'Make the array full-size at the start, and count in a variable how much of it is used.');
+        if (value !== home && (value.permanent || holders(value).some(c => c !== cell))) say(`\`${cell.name}\` ends up sharing its array with another variable.`, 'Copy the values: other.slice().');
+      }
+      if (this.loadCells.some(c => c !== cell && listOf(c.loadValue).concat(listOf(c.value)).some(x => x.value === home))) {
+        say(`\`${cell.name}\` gets a new array, but another variable still uses the old one.`, 'Change the values in a loop instead of making a new array.');
+      }
+      const items = home.items.map((_, i) => list.reduce((rest, x) => this.merge(x.when, x.value.items[i].value, rest), UNSET));
+      this.put(cell, home);
+      home.items.forEach((item, i) => {
+        item.at = cell.at;
+        this.put(item, items[i]);
+        if (listOf(items[i]).some(x => isNew(x.value))) queue.push(item);
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------- 3. which parts of the page are always fresh?
+
+  /**
+   * A view is a function without parameters that only writes to the page. Running it on unknown state gives a
+   * formula for what it shows. That formula is right as long as nothing it read has changed since the view last
+   * ran. A flag per page part tracks this: a change sets it to 0, running the view sets it back to 1.
+   */
+  studyViews() {
+    this.viewResults = new Map();
+    this.flags = new Map();              // "slot + formula" -> flag
+    for (const f of this.views) {
+      const shown = this.examine(f);
+      if (!shown) continue;
+      const flags = [];
+      for (const [cell, value] of shown.values) {
+        const key = `${this.slotIndex(cell)} ${signature(value)}`;
+        let flag = this.flags.get(key);
+        if (!flag) {
+          flag = this.newCell(bool(this.one), { name: 'freshness' });
+          Object.assign(flag, { born: 0, freshness: { cell, value, reads: new Set(), views: [] } });
+          this.flags.set(key, flag);
+        }
+        flag.freshness.views.push(f);
+        for (const read of shown.reads) flag.freshness.reads.add(read);
+        flags.push(flag);
+      }
+      this.viewResults.set(f, { flags, reads: shown.reads });
+    }
+    for (const flag of this.flags.values()) {
+      for (const cell of [flag.freshness.cell, ...flag.freshness.reads]) (cell.flags ??= new Set()).add(flag);
+    }
+  }
+  slotIndex(cell) { return `${cell.slot.el} ${cell.slot.prop} ${cell.slot.name ?? ''}`; }
+
+  examine(f) {
+    const saved = { checks: this.checks, late: this.lateErrors, warnings: this.warnings, outside: this.outside };
+    Object.assign(this, { checks: [], lateErrors: [], warnings: new Map(), outside: new Map(), examining: true, reading: new Set() });
+    let changes = null;
+    const reads = this.reading;
+    try {
+      changes = this.rehearse(() => {
+        for (const cell of this.slots.values()) this.put(cell, STALE);
+        this.call(f, [], f.node);
+      });
+    } catch (error) {
+      this.calls = [];
+      if (!(error instanceof NotAView || error instanceof CompileError)) throw error;
+    }
+    Object.assign(this, { checks: saved.checks, lateErrors: saved.late, warnings: saved.warnings, outside: saved.outside, examining: false, reading: null });
+    if (!changes || [...changes.keys()].some(cell => !cell.slot)) return null;
+    const values = [...changes].filter(([, value]) => (value.k === 'text' || value.k === 'bool') && !usesInput(value));
+    return { values, reads };
+  }
+
+  /** Called at the end of every function call. */
+  finished(f, start) {
+    if (this.loading) { if (!this.branches.length) f.lastRun = { start, end: ++this.clock }; return; }
+    if (!this.examining) for (const flag of this.viewResults.get(f)?.flags ?? []) this.put(flag, bool(this.one));
+  }
+
+  findFreshViews() {
+    const fresh = new Map(), stale = new Set(this.results.flatMap(r => [...r.stale]));
+    for (const flag of this.flags.values()) {
+      const { cell, value } = flag.freshness;
+      if (!stale.has(flag) && !fresh.has(cell) && this.freshAtStart(flag)) fresh.set(cell, value);
+    }
+    return fresh;
+  }
+  /** Does the page show this formula right after loading? */
+  freshAtStart({ freshness: { cell, value, views, reads } }) {
+    if (!this.seed || isFixed(cell.loadValue)) {
+      const state = this.startingState();
+      const show = v => (v.k === 'text' ? readText(v.text, state, this.strings) : evaluate(v.node, { state }));
+      if (show(cell.loadValue) !== show(value)) return false;
+      if (!this.seed) return true;
+    }
+    // With a random start there are many first pages, so prove it from the order of things during the load.
+    return views.some(({ lastRun }) => lastRun && cell.lastWrite <= lastRun.end && [...reads].every(c => c.lastWrite < lastRun.start));
+  }
+
+  /** The value of every state after loading, when the random generator starts at its default. */
+  startingState() {
+    const seeds = { state: [RANDOM.start] }, out = this.states.map(() => 0);
+    out[SEED_STATE] = RANDOM.start;
+    for (const cell of this.representations.keys()) {
+      if (cell === this.seed) continue;
+      for (const [state, node] of this.representations.get(cell).encode(cell.loadValue)) out[state] = evaluate(node, seeds);
+    }
+    return out;
+  }
+
+  // ---------------------------------------------------------------- 4. warnings that need the whole picture
+
+  /** The smallest and largest value each state can have. Grows from the starting values; jumps when it keeps growing. */
+  findRanges(start) {
+    const steps = [...new Set(this.graph.nodes.filter(isConst).flatMap(n => [n.value - 1, n.value, n.value + 1]))].filter(Number.isInteger).sort((a, b) => a - b);
+    const ranges = start.map(v => [v, v]);
+    ranges[SEED_STATE] = [0, RANDOM.modulo - 1];
+    this.rangeOfState = new Map(ranges.map((r, i) => [i, r]));
+    const boot = this.seed ? this.bootChanges() : new Map();
+    const all = [...this.results, { changes: boot, inputs: new Map() }];
+    for (let round = 0, changed = true; changed; round++) {
+      changed = false;
+      for (const { changes, inputs } of all) {
+        this.rangeOfInput = inputs;
+        for (const [state, node] of changes) {
+          const old = this.rangeOfState.get(state) ?? [Infinity, -Infinity];
+          let [low, high] = this.range(node);
+          if (low >= old[0] && high <= old[1]) continue;
+          low = Math.min(low, old[0]); high = Math.max(high, old[1]);
+          if (round > 3) {
+            if (low < old[0]) low = round > 25 ? -Infinity : steps.findLast(s => s <= low) ?? -Infinity;
+            if (high > old[1]) high = round > 25 ? Infinity : steps.find(s => s >= high) ?? Infinity;
+          }
+          this.rangeOfState.set(state, [low, high]);
+          changed = true;
+        }
+      }
+    }
+  }
+
+  settleChecks(start) {
+    const pairs = [...this.outside.values()].filter(x => x.reads.length && x.writes.length);
+    const checks = [...this.loadChecks, ...this.checks];
+    for (const { reads, writes } of pairs) {
+      // A write before the first item only matters when it can happen and be read back.
+      const say = { message: 'This index can be below 0 or not whole. JavaScript would keep the value in a hidden place, and it is read back elsewhere.', hint: 'Check the index first: if (i >= 0).' };
+      for (const w of writes) checks.push({ ...w, ...say, needs: reads });
+    }
+    if (!checks.length) return;
+    const fails = c => {
+      this.rangeOfInput = c.inputs;
+      const d = this.decideUnder(c.path, c.bad);
+      return d !== 0 && d !== 'never';
+    };
+    this.findRanges(start);
+    for (const c of checks) if (fails(c) && (!c.needs || c.needs.some(fails))) this.warn(c.node, c.message, c.hint);
+  }
+
+  // ---------------------------------------------------------------- 5. the AppModel
+
+  bootChanges() {
+    const out = new Map();
+    for (const [cell, r] of this.representations) if (cell.seeded && !this.derived.has(cell)) for (const [state, node] of r.encode(cell.loadValue)) out.set(state, node);
+    return out;
+  }
+
+  model() {
+    const start = this.startingState();
+    this.settleChecks(start);
+    this.rangeOfInput = new Map();
+
+    // Keep the states that are in use, in a fixed order, and number them from 0.
+    const kept = [];
+    for (const [cell, r] of this.representations) if (!this.derived.has(cell)) for (const id of r.used) kept.push(id);
+    const order = new Map([...new Set(kept)].sort((a, b) => a - b).map((id, i) => [id, i]));
+    if (!this.seed) order.delete(SEED_STATE);
+
+    const graph = new Graph(), copies = new Map();
+    const copy = root => {
+      const stack = [root];
+      while (stack.length) {
+        const n = stack[stack.length - 1];
+        if (copies.has(n)) { stack.pop(); continue; }
+        const waiting = n.args.filter(x => !copies.has(x));
+        if (waiting.length) { stack.push(...waiting); continue; }
+        copies.set(n, isConst(n) ? graph.constant(n.value) : n.op === 'input' ? graph.input(n.value)
+          : n.op === 'state' ? graph.state(order.get(n.value)) : graph.op(n.op, ...n.args.map(x => copies.get(x))));
+        stack.pop();
+      }
+      return copies.get(root);
+    };
+    const copyText = t => {
+      switch (t.t) {
+        case 'lit': return t;
+        case 'cat': return { t: 'cat', parts: t.parts.map(copyText) };
+        case 'sel': return { t: 'sel', cond: copy(t.cond), a: copyText(t.a), b: copyText(t.b) };
+        default: return { t: t.t, node: copy(t.node) };
+      }
+    };
+
+    const state = [];
+    for (const [id, i] of order) {
+      const { cell, role, type } = this.states[id];
+      state[i] = { id: i, name: role === 'value' || (role === 'part 1' && this.representations.get(cell).templates?.length === 1) ? cell.name : `${cell.name} (${role})`, init: start[id], type };
+    }
+
+    // Events. An event that changes nothing needs no source either.
+    const events = [], sources = [];
+    const boot = this.seed ? this.bootChanges() : new Map();
+    if ([...boot].some(([id]) => order.has(id))) {
+      events.push(boot);
+      sources.push({ kind: 'boot', ev: events.length });
+    }
+    for (const kind of ['click', 'change', 'timer']) {
+      const found = [];
+      for (const { group, columns, changes } of this.results.filter(r => r.group.kind === kind)) {
+        const real = [...changes].filter(([id, node]) => order.has(id) && !(node.op === 'state' && node.value === id));
+        if (!real.length) continue;
+        events.push(new Map(real));
+        const ev = events.length;
+        group.members.forEach((m, row) => {
+          const args = columns.list.map(c => c[row]);
+          if (kind === 'timer') found.push({ kind, ms: m.ms, ev, args });
+          else if (kind === 'change') found.push({ kind, control: this.controlOf(m.element), ev, args, order: m.element.order });
+          else if (!this.alwaysDisabled(m.element)) found.push({ kind, el: m.element.key, ev, args, order: m.element.order });
+        });
+      }
+      sources.push(...found.sort((a, b) => a.order - b.order).map(({ order: _, ...source }) => source));
+    }
+    const ev = graph.input('ev');
+    const next = state.map((s, i) => graph.state(i));
+    events.forEach((changes, i) => {
+      for (const [id, node] of changes) {
+        const k = order.get(id);
+        if (k !== undefined) next[k] = graph.op('sel', graph.op('eq', ev, graph.constant(i + 1)), copy(node), next[k]);
+      }
+    });
+
+    const slots = [];
+    for (const cell of [...this.slots.values()].sort((a, b) => a.slot.element.order - b.slot.element.order)) {
+      if (!cell.written) continue;
+      const value = this.derived.get(cell) ?? this.representations.get(cell)?.current() ?? cell.loadValue;
+      const { prop, el, name } = cell.slot;
+      if (prop === 'text') slots.push({ prop, el, text: copyText(value.text) });
+      else if (prop === 'class') slots.push({ prop, el, name, node: copy(value.node) });
+      else slots.push({ prop, el, node: copy(value.node) });
+    }
+
+    return {
+      graph, strings: this.strings, state, next,
+      seed: this.seed ? order.get(SEED_STATE) ?? null : null,
+      argCount: Math.max(0, ...sources.map(s => s.args?.length ?? 0)),
+      controls: this.controls.map(c => ({ id: c.id, el: c.element.key, kind: c.kind, init: c.init, optionCount: c.options.length })),
+      sources, slots, warnings: [...this.warnings.values()],
+    };
+  }
+  controlOf(element) { return this.controls.find(c => c.element === element).id; }
+  alwaysDisabled(element) {
+    const v = this.isDisabled(element);
+    return isConst(v.node) && v.node.value === 1;
+  }
+}
+
+// ---------------------------------------------------------------- helpers
+
+/** Every graph node directly inside a value. */
+function nodesOf(value) {
+  if (value.node?.op) return [value.node];
+  if (value.k === 'mixed') return value.alternatives.flatMap(x => [x.when, ...nodesOf(x.value)]);
+  return value.k === 'text' ? nodesOfText(value.text) : [];
+}
+function nodesOfText(t) {
+  switch (t.t) {
+    case 'lit': return [];
+    case 'cat': return t.parts.flatMap(nodesOfText);
+    case 'sel': return [t.cond, ...nodesOfText(t.a), ...nodesOfText(t.b)];
+    default: return [t.node];
+  }
+}
+/** False when the value depends on the random generator's starting point. */
+const isFixed = value => nodesOf(value).every(isConst);
+
+function usesInput(value) {
+  const seen = new Set(), stack = nodesOf(value);
+  while (stack.length) {
+    const n = stack.pop();
+    if (seen.has(n)) continue;
+    seen.add(n);
+    if (n.op === 'input') return true;
+    stack.push(...n.args);
+  }
+  return false;
+}
+
+/** Equal formulas give equal text here. */
+function signature(value) {
+  const show = t => (t.t === 'lit' ? JSON.stringify(t.s) : t.t === 'cat' ? `[${t.parts.map(show)}]`
+    : t.t === 'sel' ? `?${t.cond.id}(${show(t.a)}|${show(t.b)})` : `${t.t}${t.node.id}`);
+  return value.k === 'text' ? show(value.text) : String(value.node.id);
+}
+
+/** What a Text shows for a given state. */
+export function readText(t, state, strings, input = {}, memo = new Map()) {
+  const value = n => evaluate(n, { state, input }, memo);
+  switch (t.t) {
+    case 'lit': return t.s;
+    case 'num': return String(value(t.node));
+    case 'str': return strings[value(t.node)];
+    case 'sel': return readText(value(t.cond) ? t.a : t.b, state, strings, input, memo);
+    default: return t.parts.map(p => readText(p, state, strings, input, memo)).join('');
+  }
+}

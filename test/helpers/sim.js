@@ -1,0 +1,160 @@
+// Runs an AppModel without any CSS, and runs the original JavaScript against a tiny fake page, so that the two
+// can be compared.
+import vm from 'node:vm';
+import { evaluate } from '../../src/graph.js';
+import { parsePage, textOf } from '../../src/frontend.js';
+import { interpret, readText } from '../../src/interp.js';
+
+/** Runs the compiled model: the meaning the generated CSS must have. */
+export class ModelRun {
+  constructor(model) {
+    this.model = model;
+    this.state = model.state.map(s => s.init);
+    this.controls = {};
+    for (const c of model.controls) this.controls[`c${c.id}`] = c.init;
+    this.fire(model.sources.find(s => s.kind === 'boot'));
+  }
+  fire(source) {
+    if (!source) return;
+    const input = { ...this.controls, ev: source.ev };
+    (source.args ?? []).forEach((v, i) => { input[`a${i}`] = v; });
+    const memo = new Map();
+    this.state = this.model.next.map(n => evaluate(n, { state: this.state, input }, memo));
+    this.state.forEach((v, i) => {
+      if (!Number.isInteger(v)) throw new Error(`State ${this.model.state[i].name} became ${v}`);
+    });
+  }
+  click(key) { this.fire(this.model.sources.find(s => s.kind === 'click' && s.el === key)); }
+  tick() { this.fire(this.model.sources.find(s => s.kind === 'timer')); }
+  change(key, value) {
+    const c = this.model.controls.find(x => x.el === key);
+    if (!c) return;
+    if (c.kind === 'radio') throw new Error('Use changeRadio');
+    this.controls[`c${c.id}`] = value;
+    this.fire(this.model.sources.find(s => s.kind === 'change' && s.control === c.id));
+  }
+  /** What the page shows: "e3 text" -> value. */
+  view() {
+    const out = {}, memo = new Map(), at = { state: this.state, input: { ...this.controls, ev: 0 } };
+    for (const s of this.model.slots) {
+      const name = s.prop === 'class' ? `${s.el} class ${s.name}` : `${s.el} ${s.prop}`;
+      out[name] = s.prop === 'text' ? readText(s.text, this.state, this.model.strings, at.input, memo) : Boolean(evaluate(s.node, at, memo));
+    }
+    return out;
+  }
+}
+
+/** Runs the original JavaScript for real. */
+export class RealRun {
+  constructor(page) {
+    this.page = page;
+    this.random = 12345;
+    this.elements = new Map(page.elements.map(e => [e, fakeElement(e, this)]));
+    this.timers = [];
+    this.loaded = [];
+    const all = [...this.elements.values()];
+    const document = {
+      getElementById: id => all.find(e => e.id === id) ?? null,
+      querySelectorAll: s => list(all.filter(e => e.fits(s))),
+      querySelector: s => all.find(e => e.fits(s)) ?? null,
+      addEventListener: (_, f) => this.loaded.push(f),
+      body: all.find(e => e.tag === 'body'),
+    };
+    const math = Object.create(Math);
+    math.random = () => (this.random = (this.random * 1103 + 12345) % 99991) / 99991;
+    this.context = vm.createContext({ document, Math: math, console: { log() {} }, setInterval: f => this.timers.push(f), addEventListener: (_, f) => this.loaded.push(f) });
+    for (const h of page.handlers) {
+      this.elements.get(h.element)[`on${h.event}`] = vm.runInContext(`(function (event) { ${h.code}\n})`, this.context);
+    }
+    for (const s of page.scripts) vm.runInContext(s.code, this.context);
+    for (const f of this.loaded) f();
+  }
+  get(key) { return this.elements.get(this.page.byKey.get(key)); }
+  click(key) { const e = this.get(key); if (!e.disabled) e.dispatch('click'); }
+  tick() { for (const f of this.timers) f(); }
+  change(key, value) {
+    const e = this.get(key);
+    if (e.tag === 'select') e.selectedIndex = value; else e.checked = Boolean(value);
+    e.dispatch('change');
+  }
+  view(names) {
+    return Object.fromEntries(names.map(name => {
+      const [key, prop, className] = name.split(' '), e = this.get(key);
+      return [name, prop === 'text' ? e.textContent : prop === 'class' ? e.classList.contains(className) : e[prop]];
+    }));
+  }
+  read(expression) { return vm.runInContext(expression, this.context); }
+}
+
+const list = items => Object.assign(Object.create({ forEach: (f) => items.forEach(f), [Symbol.iterator]: () => items[Symbol.iterator]() }), { length: items.length, ...items });
+
+function fakeElement(e, run) {
+  let shown = textOf(e.node);
+  const classes = new Set(e.classes), listeners = [];
+  const flag = initial => { let v = initial; return { get: () => v, set: x => { v = Boolean(x); }, enumerable: true }; };
+  const element = {
+    tag: e.tag, id: e.id, checked: e.attrs.has('checked'), selectedIndex: 0,
+    dataset: Object.fromEntries([...e.attrs].filter(([n]) => n.startsWith('data-')).map(([n, v]) => [n.slice(5).replace(/-(.)/g, (_, c) => c.toUpperCase()), v])),
+    get textContent() { return shown; },
+    set textContent(v) { shown = v === null || v === undefined ? '' : String(v); },
+    get value() {
+      if (e.tag !== 'select') return e.attrs.get('value') ?? 'on';
+      const o = e.node.childNodes.filter(n => n.tagName === 'option')[element.selectedIndex];
+      return o.attrs.find(a => a.name === 'value')?.value ?? textOf(o).trim();
+    },
+    classList: {
+      add: (...n) => n.forEach(x => classes.add(x)), remove: (...n) => n.forEach(x => classes.delete(x)), contains: n => classes.has(n),
+      toggle: (n, force) => { const on = force === undefined ? !classes.has(n) : Boolean(force); classes[on ? 'add' : 'delete'](n); return on; },
+    },
+    addEventListener(type, f) { if (!listeners.some(l => l.type === type && l.f === f && !l.property)) listeners.push({ type, f }); },
+    dispatch(type) { for (const l of [...listeners]) if (l.type === type) l.f.call(element, { type, target: element, currentTarget: element }); },
+    /** '#id', '.class' and 'tag' only. */
+    fits: s => s.split(',').map(x => x.trim()).some(x => (x[0] === '#' ? e.id === x.slice(1) : x[0] === '.' ? classes.has(x.slice(1)) : e.tag === x)),
+  };
+  for (const type of ['click', 'change']) {
+    Object.defineProperty(element, `on${type}`, { set(f) {
+      const old = listeners.find(l => l.property && l.type === type);
+      if (old) old.f = f; else listeners.push({ type, f, property: true });
+    } });
+  }
+  Object.defineProperty(element, 'hidden', flag(e.attrs.has('hidden')));
+  Object.defineProperty(element, 'disabled', flag(e.attrs.has('disabled')));
+  return element;
+}
+
+/** Compiles and runs both sides with the same events. Returns null, or the first difference. */
+export function compare(html, events, { names } = {}) {
+  const page = parsePage(html), model = interpret(page);
+  const a = new ModelRun(model), b = new RealRun(page);
+  const look = step => {
+    const mine = a.view(), real = b.view(Object.keys(mine));
+    for (const n of Object.keys(mine)) if (mine[n] !== real[n]) return { step, what: n, compiled: mine[n], javascript: real[n] };
+    for (const [id, s] of model.state.entries()) {
+      if (!(names ?? isPlainName)(s.name)) continue;
+      const value = b.read(`typeof ${s.name.split('[')[0]} === 'undefined' ? undefined : ${s.name}`);
+      if (value === undefined) continue;
+      const mineValue = s.type === 'str' ? model.strings[a.state[id]] : s.type === 'bool' ? Boolean(a.state[id]) : a.state[id];
+      if (typeof value === typeof mineValue && value !== mineValue) return { step, what: s.name, compiled: mineValue, javascript: value };
+    }
+    return null;
+  };
+  let difference = look('load');
+  for (let i = 0; i < events.length && !difference; i++) {
+    const [kind, ...args] = events[i];
+    a[kind](...args); b[kind](...args);
+    difference = look(`event ${i + 1}: ${events[i].join(' ')}`);
+  }
+  return difference && { ...difference, model };
+}
+const isPlainName = name => /^[a-zA-Z_$][\w$]*(\[\d+\])*$/.test(name);
+
+/** Every event the page can produce. */
+export function possibleEvents(page) {
+  const out = [];
+  for (const e of page.elements) {
+    if (e.tag === 'button') out.push(['click', e.key]);
+    if (e.tag === 'select') e.node.childNodes.filter(n => n.tagName === 'option').forEach((_, i) => out.push(['change', e.key, i]));
+    if (e.tag === 'input' && e.attrs.get('type') === 'checkbox') out.push(['change', e.key, 0], ['change', e.key, 1]);
+  }
+  return out;
+}
