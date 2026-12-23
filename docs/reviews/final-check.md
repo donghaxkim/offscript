@@ -121,4 +121,11 @@ The compiler adds `type="button"` to buttons, so `button:not([type]) { backgroun
 - **Links**: relative links in the documents exist. dev.to, lyra.horse, nodejs.org and patrickbrosset.com answer 200. GitHub returns 403 from here; `chenglou/handwired` was seen in a stored copy. The owner should click the GitHub links.
 
 ## Not checked
-Real Chrome or Edge, phones, a screen reader, the wording of Chrome's settings, and figures from the research (such as the 275 points). Firefox and WebKit, the Snake trace and `prove.js` were still open when this was first saved; see below if they were finished.
+Real Chrome or Edge, phones, a screen reader, the wording of Chrome's settings, and figures from the research (such as the 275 points). Snake and the other examples on a slowed-down computer were not rerun.
+
+## Finished after the first save
+
+- Firefox and WebKit, JavaScript off: the compiled rock-paper-scissors page shows the notice in both. In Firefox the app's own text ("Pick one!") is missing too.
+- `node test/trace.js snake`: 0 faults in 601 transitions, 300 of 300 ticks and 300 of 300 clicks handled.
+- `node test/prove.js tictactoe calculator --seeds 9`: 300 events each, no differences.
+- The C1 and C2 reproductions above were compiled exactly as written (with 17 buttons for C1), and both crash.
