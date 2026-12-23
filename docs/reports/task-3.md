@@ -24,7 +24,7 @@ Command: `PLAYWRIGHT_BROWSERS_PATH=/tmp/brw node --test test/examples.test.js`: 
 1. `calculator`: `Math.trunc(stored / shown)` is only reached when `shown !== 0`. It must not raise the divide-by-zero warning.
 2. `calculator`: the product can reach about 10^16 before it is compared with `MAX`; only the comparison matters then.
 3. `calculator`, `counter`: `digit()` is bounded by an `if`, not by `Math.min`; the counter is not bounded at all.
-4. `snake`: about 197 class writes per tick. If the 4x slowdown gate fails, drop the separate `head` class first.
+4. `snake`: 193 class writes per tick. If the 4x slowdown gate fails, drop the separate `head` class first.
 5. `snake`: `let length, x, y;` without values, set by `restart()` at load.
 6. `pizza`: `const $ = id => document.getElementById(id)`, `forEach` over a state array, `hidden` in the HTML at start, `autocomplete=off` already present.
 7. `counter`: `onclick="change(-count)"` has an argument that depends on state.
