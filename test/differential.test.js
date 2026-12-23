@@ -1,5 +1,9 @@
 // Proves the truth machine: it passes correct pages and fails every planted bug.
 import test, { after, before } from 'node:test';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fuzz, generateSpec, render } from './fuzz-browser.js';
 import assert from 'node:assert/strict';
 import { chromium } from './browser.js';
 import { runDifferential, formatReport, stripCssRandom, scriptLeftovers, findTimer } from './differential.js';
@@ -58,3 +62,29 @@ for (const p of PLANTS) {
     assert.match(formatReport(r), p.expect);
   });
 }
+
+test('the fuzzer writes apps that run without errors', async () => {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  for (let seed = 1; seed <= 100; seed++) {
+    await page.goto('about:blank'); // fresh globals for the next program
+    await page.setContent(render(generateSpec(seed)));
+    await page.evaluate(() => { for (let i = 0; i < 5; i++) for (const b of document.querySelectorAll('button')) b.onclick(); });
+    assert.deepEqual(errors, [], `program ${seed}`);
+  }
+  await page.close();
+});
+
+test('the fuzzer catches, shrinks and saves a broken compiler', async () => {
+  const saveDir = await mkdtemp(path.join(tmpdir(), 'offscript-fuzz-'));
+  // this "compiler" just deletes the script, so the page never even draws
+  const compile = html => ({ html: html.replace(/<script>[\s\S]*<\/script>/, '') });
+  const r = await fuzz({ compile, programs: 1, clicks: 5, seed: 2, browser, saveDir, shrinkBudget: 40 });
+  assert.equal(r.failures.length, 1);
+  assert.equal(r.failures[0].kind, 'mismatch');
+  const saved = await readFile(r.failures[0].file, 'utf8');
+  assert.ok(saved.length < render(generateSpec(2)).length, 'statements were dropped');
+  assert.equal(r.failures[0].script.length, 0, 'events were dropped');
+  await rm(saveDir, { recursive: true, force: true });
+});
