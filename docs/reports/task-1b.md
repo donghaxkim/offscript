@@ -17,12 +17,29 @@
 `src/graph.js` was not changed.
 
 ## Evidence
-FILL
+All numbers are from runs on this machine (Node 22, Chromium 159).
+
+| Check | Result |
+|---|---|
+| `errors`, `interp`, `frontend`, `classes`, `interp-fuzz` tests | 261 of 261 pass |
+| Random programs in the test (seeds 1 to 2,000, 20 events each) | 2,000 the same as real JavaScript, 0 refused |
+| Extra sweep, seeds 30,000 to 40,999 and 50,000 to 60,999 | 22,000 programs, 0 different, 11 refused with an error |
+| Sweep before that, seeds 30,000 to 35,999 | found 1 real mismatch (see surprise 9), fixed before the sweep above |
+| Fixtures `total`, `calc`, `ttt` | 300 random events each, the same, no warnings, unchanged files |
+| Six files in `examples/` | 300 random events each, the same, no warnings, only program variables in the state |
+| CSS: 24 hand-written style sheets, each in 64 class combinations | same computed style as with real classes, in Chromium |
+| CSS: 300 random style sheets | 282 the same in all 64 combinations, 18 refused with an error |
+
+Of the 11 refusals in the sweep, 10 were "ends up sharing its array" and 1 was a wrong "can be undefined" on a path that never happens. The second is fixed; the sweep was not repeated after that, but the 2,000 in the test were.
+
+**Do the tests catch bugs?** Ten bugs were planted, one at a time. The fuzz test caught 7, usually within the first 15 programs. `+=` reading its old value too late was missed by the fuzz test and is now caught by a named test. Two were not real tests: one was a control without a bug, and one is surprise 8.
+
+Sizes: `ttt` 11 states and 525 formulas; 8x8 snake 73 values and 1,261 formulas; memory 977 formulas. Compile time of the front end 0.01 to 0.5 s on a quiet machine.
 
 ## What the page join (1c) must do
 1. **Take switched classes out of the HTML.** For every `class` slot, remove that name from the element's `class` attribute. `rewriteCss` relies on it. The same goes for a static `hidden` or `disabled` that has a slot.
 2. Call `rewriteCss(css, { classVars, stateVars, wrapper: 'o-a', body: { id, classes }, position: o => page.position(style.start + o) })`. `body` makes `.page > main` work when `<body class="page">`.
-3. **`:disabled`, `:enabled` and `[hidden]` in the page's CSS** only follow changes when `stateVars: [{ el, prop, cssVar }]` is passed. The contract does not have this and `emit` does not return it yet. Without it `button:disabled { ... }` silently never applies to a button that the program disables.
+3. **`:disabled`, `:enabled` and `[hidden]` in the page's CSS** only follow changes when `stateVars: [{ el, prop, cssVar }]` is passed. This is an addition to the contract. Without it `button:disabled { ... }` silently never applies to a button that the program disables.
 4. `<noscript>` content would show in the output. Remove it.
 5. Removing `<script>` elements can change what `:last-child` and `:nth-last-child` match. Not handled here.
 
@@ -68,10 +85,12 @@ Division or `%` by something that can be 0; an array index that can be outside w
 6. Dead local variables of functions that ran at load still pointed at arrays, which made harmless programs look as if two variables shared an array. Now only what a handler can reach counts.
 7. A discarded idea: comparing a view's formula with the page after every handler. An early `return` puts the `if` in another place in the formula, so equal things look different. The flags do not have this problem.
 8. The planted bug "variables of different buttons are shown as one" was not caught by the tests. That guard is probably only needed when one handler changes such a variable through another closure and then reads it.
+9. The most interesting one, 1 program in 6,000. A view was examined with a variable that is always `null` between events, and looked harmless. Halfway through one event the variable was not null, and then the view changed the very numbers it had just shown. The page kept the old numbers; ours showed the new ones. Now a view only counts as fresh if nothing it reads changed since it *started*, not since it ended.
+10. The back end needed minutes for `ttt` when it first met the real models. That was being fixed in `ranges.js` at the time of writing; in the shared tree it now takes half a second.
 
 ## Doubts
-- FILL2
-- `list[i] = [0, 0]` with an unknown `i` is sometimes refused ("ends up sharing its array") although it is safe. 6 of 12,000 random programs.
+- Another agent was already editing `src/classes.js` and `src/interp/library.js` for task 1c while this report was written. Those edits (a configurable `key`, the `form` attribute check) are theirs and are not in my commits.
+- `list[i] = [0, 0]` with an unknown `i` is sometimes refused ("ends up sharing its array") although it is safe. 10 of 22,000 random programs.
 - Not tested against real browsers: the fake page in `sim.js` stands in for the DOM. The selector code is shared between the fake page and the compiler, so a mistake there would not show in the fuzz test.
 - If a handler of the original throws an exception halfway, the compiled one does not stop there. The compiler reports the likely causes (null, outside an array) but does not imitate it.
 - Limits: 5,000 rounds per loop, 300 with an unknown end, 3 million steps.

@@ -104,6 +104,8 @@ function readIndex(vm, array, items, key, node) {
   if (isConst(i)) return items[i.value] ? readItem(vm, array, items[i.value]) : UNDEFINED;
   const [low, high] = vm.range(i), whole = vm.isWhole(i);
   const first = Math.max(0, Math.ceil(low)), last = Math.min(n - 1, Math.floor(high));
+  // An empty range means that this path never happens, so any item will do.
+  if (low > high && n) return readItem(vm, array, items[0]);
   if (first > last) return UNDEFINED;
   const inside = whole && low >= 0 && high <= n - 1;
   const values = items.slice(first, last + 1).map(cell => readItem(vm, array, cell));
@@ -118,11 +120,10 @@ function readIndex(vm, array, items, key, node) {
     if (low < 0) isInside = vm.not(vm.graph.op('lt', i, vm.zero));
     if (high > n - 1) isInside = vm.and(isInside, vm.graph.op('lt', i, vm.graph.constant(n)));
   } else for (let j = first; j <= last; j++) isInside = vm.or(isInside, vm.equal(i, vm.graph.constant(j)));
-  const both = vm.merge(isInside, value, UNDEFINED);
-  if (both.k !== 'mixed') return both;
-  const hasUndefined = value.k === 'mixed' && value.alternatives.some(x => x.value.k === 'undef');
-  return mixed(both.alternatives.map(x => (x.value.k === 'undef' && !hasUndefined
-    ? { ...x, outside: { node: node.property, length: n } } : { ...x, emptyElsewhere: sameKind })));
+  // The undefined from outside is marked as such, because it can be proven away later.
+  const outside = mixed([{ when: vm.one, value: UNDEFINED, outside: { node: node.property, length: n } }]);
+  const both = vm.merge(isInside, value, outside);
+  return both.k === 'mixed' && sameKind ? mixed(both.alternatives.map(x => (x.outside ? x : { ...x, emptyElsewhere: true }))) : both;
 }
 const readItem = (vm, array, cell) => (array ? vm.read(cell) : cell.value);
 
