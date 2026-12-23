@@ -12,6 +12,8 @@ No tool found that compiles ordinary JavaScript app source to behaving HTML/CSS.
 | [Brosset article](https://patrickbrosset.com/articles/2026-03-09-using-css-animations-as-state-machines-to-remember-focus-and-hover-states-with-css-only/) | 2026-03-09 | Paused animations remember focus/hover | Not a compiler |
 | [Jane Ori, CPU Hack](https://dev.to/janeori/expert-css-the-cpu-hack-4ddj) | not checked | State-holding technique | Not a compiler |
 
+**Added later the same day, missed by the search above:** [stateful-css](https://github.com/NaelisSegal/stateful-css) (first commit 2026-12-01). CSS that remembers clicks: a database, chess with a computer opponent, and a computer that runs a Rust compiler. Rules are written in CSS, or in Rust for its CSS computer. It keeps every click as an open `<details>`, so the number of turns is fixed in advance. Not a compiler for JavaScript pages.
+
 Also irrelevant: [clanga](https://github.com/Hussein-L-AlMadhachi/clanga), [australis](https://github.com/bgusach/australis) (by description, style languages).
 
 Checked: GitHub repo and code search, two npm searches, HN Algolia, web search. **Not checked:** direct Reddit, CodePen or Lobsters search; X; GitLab/Codeberg; papers; CSS-DOS repo itself (fetch rate limit).

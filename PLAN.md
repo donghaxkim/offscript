@@ -137,7 +137,7 @@ The owner must record this in a real browser: the settings toggle is the proof, 
 ## Posts (drafts, for the owner to put in their own words)
 **X, main:** "I turned off JavaScript. My app still works. It's a normal JavaScript app, compiled to only HTML and CSS." + clip
 **X, reply 1:** link, plus "Chrome and Edge only. Turn JavaScript off and check."
-**X, reply 2:** credits: Jane Ori's CPU Hack, Lyra Rebane's x86CSS, Shu Ding's zero-js.
+**X, reply 2:** credits: Jane Ori's CPU Hack, Lyra Rebane's x86CSS, Shu Ding's zero-js, Naelis's stateful-css.
 **X, reply 3:** what does not work.
 **Hacker News:** "Show HN: Offscript – Compile small JavaScript apps to HTML and CSS". First comment: how memory works, limits, prior work, and that AI agents wrote the code under the owner's direction.
 
@@ -156,6 +156,7 @@ Avoid "I made a website where..." and any "first ever".
 | Chrome only | Yes, Chrome and Edge. The memory trick does not work in Firefox or Safari today. |
 | It's the checkbox trick | That needs one element per situation. This stores numbers and calculates new ones. |
 | Just use x86CSS | You can, by going through C and an emulated processor. This keeps your buttons and layout. |
+| stateful-css did this | It remembers clicks too, and its chess and its computer go further than our demos. There you write the rules in CSS, or Rust for its CSS computer. Here you bring an ordinary JavaScript page. |
 | zero-js did this | It compiles its own language and recalculates from inputs. This takes JavaScript and remembers. Both are worth a look. |
 | The clicking does the work | A click only says "something happened". CSS decides the move. Timers run with no click at all. |
 | AI wrote it | Yes, and the notebook shows how, mistakes included. Every example is checked against the original JavaScript (exact count and command in the README). |
@@ -171,7 +172,7 @@ Avoid "I made a website where..." and any "first ever".
 
 These are targets I set, not forecasts. The last row matters most: remixes are what separate a building block from a stunt.
 
-**The invitation.** Every post ends the same way: *paste your own small app and see if it survives.* Neither x86CSS nor zero-js offers that for ordinary JavaScript.
+**The invitation.** Every post ends the same way: *paste your own small app and see if it survives.* We found no other project that offers that for ordinary JavaScript.
 
 **First 48 hours:** answer every bug report, fix the easy ones the same day, repost the best remix. **After:** publish the journey as an article; next features by demand.
 
