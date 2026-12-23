@@ -6,6 +6,9 @@
 import { num, bool, str, text, mixed, kindOf, isScalar, describe } from './values.js';
 import { isPlainInteger } from './machine.js';
 
+/** What a place on the page showed before an event. Programs cannot read it, so nobody needs to know what it is. */
+export const OLD_TEXT = { t: 'old' };
+
 const STATE_TYPE = { num: 'int', bool: 'bool', str: 'str' };
 
 /** Shared by both representations: numbered places in the state, made when first needed. */
@@ -20,7 +23,7 @@ class Representation {
   save(out, role, type, node) {
     const state = this.place(role, type).value;
     out.set(state, node);
-    if (type === 'str') this.vm.noteTexts(state, node);
+    if (type === 'str' && !this.cell.slot) this.vm.noteTexts(state, node);
   }
   /** Which entry of `list` is current. */
   tag(list) {
@@ -93,8 +96,8 @@ export class TextRepresentation extends Representation {
   template(t) {
     const { vm } = this;
     switch (t.t) {
-      case 'lit': return { key: JSON.stringify(t.s), holes: [], build: () => t };
-      case 'num': return { key: '#', holes: [['int', t.node]], build: ([n]) => ({ t: 'num', node: n }) };
+      case 'lit': return { key: JSON.stringify(t.s), holes: [], build: () => t, pattern: t.s.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&') };
+      case 'num': return { key: '#', pattern: '(0|-?[1-9]\\d{0,8})', holes: [['int', t.node]], build: ([n]) => ({ t: 'num', node: n }) };
       case 'str': return { key: '$', holes: [['str', t.node]], build: ([n]) => ({ t: 'str', node: n }) };
       case 'sel': {
         const a = this.template(t.a), b = this.template(t.b), n = a.holes.length + 1;
@@ -103,7 +106,7 @@ export class TextRepresentation extends Representation {
       }
       default: {
         const parts = t.parts.map(p => this.template(p));
-        return { key: `[${parts.map(p => p.key)}]`, holes: parts.flatMap(p => p.holes),
+        return { key: `[${parts.map(p => p.key)}]`, pattern: parts.every(p => p.pattern) && parts.map(p => p.pattern).join(''), holes: parts.flatMap(p => p.holes),
           build: h => { let i = 0; return vm.joinText(parts.map(p => p.build(h.slice(i, i += p.holes.length)))); } };
       }
     }
@@ -111,6 +114,7 @@ export class TextRepresentation extends Representation {
   /** One entry per template, each with its condition. */
   alternatives(t) {
     const { vm } = this;
+    if (t === OLD_TEXT) return [{ when: vm.one, key: 'old', holes: [] }];
     if (t.t === 'sel') {
       const a = this.alternatives(t.a), out = this.alternatives(t.b).map(y => ({ ...y, when: vm.and(vm.not(t.cond), y.when) }));
       for (const x of a) {
@@ -121,36 +125,50 @@ export class TextRepresentation extends Representation {
       return out;
     }
     if (t.t === 'lit') {
-      // A fixed text is a text id, or a number when this place also shows numbers.
-      const asNumber = isPlainInteger(t.s) && !(this.templates.some(x => x.key === '$') && !this.templates.some(x => x.key === '#'));
-      return this.alternatives(asNumber ? { t: 'num', node: vm.graph.constant(+t.s) } : { t: 'str', node: vm.graph.constant(vm.intern(t.s)) });
+      // "Score: 0" fits a place that shows "Score: " and a number. Otherwise a fixed text is a text id, or a number.
+      for (const x of this.templates) {
+        const m = x.pattern && new RegExp(`^${x.pattern}$`).exec(t.s);
+        if (m) return [{ ...x, when: vm.one, holes: m.slice(1).map(n => ['int', vm.graph.constant(+n)]) }];
+      }
+      const asNumber = isPlainInteger(t.s) && !this.templates.some(x => x.key === '$');
+      return [{ when: vm.one, ...this.template(asNumber ? { t: 'num', node: vm.graph.constant(+t.s) } : { t: 'str', node: vm.graph.constant(vm.intern(t.s)) }) }];
     }
     return [{ when: vm.one, ...this.template(t) }];
   }
-  learn(value) {
-    for (const x of this.alternatives(value.text)) {
-      if (this.templates.some(t => t.key === x.key)) continue;
-      this.templates.push(x);
-      this.vm.grew = true;
-    }
+  /** Finds the templates for everything this place ever shows. Fixed texts come last, as they may fit another. */
+  learn(texts) {
+    const visit = (t, fixed) => {
+      if (t.t === 'sel') { visit(t.a, fixed); visit(t.b, fixed); return; }
+      if (t === OLD_TEXT || (t.t === 'lit') !== fixed) return;
+      const [x] = this.alternatives(t);
+      if (!this.templates.some(y => y.key === x.key)) this.templates.push(x);
+    };
+    for (const t of texts) visit(t, false);
+    for (const t of texts) visit(t, true);
   }
   current() {
-    this.used.clear();
     const show = x => x.build(x.holes.map(([type], i) => this.place(`part ${i + 1}`, type)));
     if (this.templates.length === 1) return text(show(this.templates[0]));
     const is = this.tag(this.templates);
     return text(this.templates.map((x, i) => [i, show(x)]).reduceRight((rest, [i, t]) => (rest ? this.vm.selectText(is(i), t, rest) : t), null));
   }
   encode(value) {
-    const out = new Map(), { vm } = this;
-    this.learn(value);
-    const list = this.alternatives(value.text), holes = new Map();
+    const out = new Map(), { vm } = this, list = this.alternatives(value.text), holes = new Map();
+    const old = list.find(x => x.key === 'old');
     for (const x of list) x.holes.forEach(([type, node], i) => {
       const key = `part ${i + 1}|${type}`;
-      holes.set(key, holes.has(key) ? vm.select(x.when, node, holes.get(key)) : node);
+      const rest = holes.get(key) ?? (old && this.place(...key.split('|')));
+      holes.set(key, rest ? vm.select(x.when, node, rest) : node);
     });
     for (const [key, node] of holes) this.save(out, ...key.split('|'), node);
-    this.saveTag(out, this.templates, list.map(x => [x.when, this.templates.findIndex(t => t.key === x.key)]));
+    if (this.templates.length > 1) {
+      const now = this.place('kind', this.templates.length === 2 ? 'bool' : 'int');
+      const chosen = list.reduceRight((rest, x) => {
+        const mine = x === old ? now : vm.graph.constant(this.templates.findIndex(t => t.key === x.key));
+        return rest ? vm.select(x.when, mine, rest) : mine;
+      }, null);
+      this.save(out, 'kind', this.templates.length === 2 ? 'bool' : 'int', chosen);
+    }
     return out;
   }
 }

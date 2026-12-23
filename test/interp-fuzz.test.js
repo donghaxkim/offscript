@@ -1,0 +1,34 @@
+// Random apps: the AppModel must do exactly what the JavaScript does, after every event.
+// To repeat one: SEED=1234 node --test test/interp-fuzz.test.js   (COUNT=... for more programs)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parsePage } from '../src/frontend.js';
+import { compare, possibleEvents } from './helpers/sim.js';
+import { randomNumbers, randomProgram } from './helpers/programs.js';
+
+const EVENTS = 20;
+const only = process.env.SEED ? Number(process.env.SEED) : null;
+const first = only ?? Number(process.env.FIRST ?? 1), count = only === null ? Number(process.env.COUNT ?? 2000) : 1;
+
+function check(seed) {
+  const { html, timer } = randomProgram(seed);
+  const events = possibleEvents(parsePage(html));
+  if (timer) events.push(['tick']);
+  const next = randomNumbers(seed + 1e6);
+  const script = Array.from({ length: EVENTS }, () => events[Math.floor(next() * events.length)]);
+  const where = `Repeat with SEED=${seed}\n${html.split('\n').map((l, i) => `${i + 1}  ${l}`).join('\n')}`;
+  let difference;
+  try { difference = compare(html, script); }
+  catch (e) { assert.fail(`${e.name} at line ${e.line}: ${e.message}\n${e.hint ?? e.stack}\n${where}`); }
+  if (difference) { delete difference.model; assert.fail(`${JSON.stringify(difference)}\n${where}`); }
+}
+
+test(`${count} random programs behave like their JavaScript`, t => {
+  for (let seed = first; seed < first + count; seed++) check(seed);
+  t.diagnostic(`${count} programs from seed ${first}, ${EVENTS} events each`);
+});
+
+// Programs that once went wrong, found by this test.
+//    6 null === null was false        47 a text id that is just a condition       444 a branch missed changes to an array
+//  518 random start of a page part   4540 lists multiplied and took forever     4107 looping over one of two arrays
+for (const seed of only === null ? [6, 47, 444, 518, 4107, 4540] : []) test(`regression: program ${seed}`, () => check(seed));

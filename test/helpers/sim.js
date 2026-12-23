@@ -10,6 +10,7 @@ import { matches, parseSelector } from '../../src/interp/selectors.js';
 export class ModelRun {
   constructor(model, page) {
     this.model = model;
+    this.isRadio = key => page.byKey.get(key).attrs.get('type') === 'radio';
     this.sameGroup = (a, b) => page.byKey.get(a).attrs.get('name') === page.byKey.get(b).attrs.get('name');
     this.state = model.state.map(s => s.init);
     this.controls = {};
@@ -30,8 +31,8 @@ export class ModelRun {
   tick() { this.fire(this.model.sources.find(s => s.kind === 'timer')); }
   change(key, value) {
     const c = this.model.controls.find(x => x.el === key);
+    if (this.isRadio(key)) for (const x of this.model.controls) if (x.kind === 'radio' && this.sameGroup(x.el, key)) this.controls[`c${x.id}`] = 0;
     if (!c) return;
-    if (c.kind === 'radio') for (const x of this.model.controls) if (x.kind === 'radio' && this.sameGroup(x.el, key)) this.controls[`c${x.id}`] = 0;
     this.controls[`c${c.id}`] = value;
     this.fire(this.model.sources.find(s => s.kind === 'change' && s.control === c.id));
   }

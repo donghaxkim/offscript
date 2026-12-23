@@ -12,8 +12,8 @@ import { isShadowedInAttribute } from './interp/attr-names.js';
 import { Columns, groupListeners, runCode, runListeners } from './interp/events.js';
 import { CannotShare, Interpreter, NotAView, SEED_STATE } from './interp/interpreter.js';
 import { RANDOM, control, isInForm, setListener } from './interp/library.js';
-import { CellRepresentation, TextRepresentation } from './interp/representation.js';
-import { STALE, Scope, UNDEFINED, UNSET, bool } from './interp/values.js';
+import { CellRepresentation, OLD_TEXT, TextRepresentation } from './interp/representation.js';
+import { STALE, Scope, UNDEFINED, UNSET, bool, text } from './interp/values.js';
 
 const MAX_ROUNDS = 400;
 const MANY_TEXTS = 80;
@@ -94,7 +94,7 @@ class Analysis extends Interpreter {
       this.seed.loadValue = this.seed.value;
       this.seed.seeded = true;
       this.representation(this.seed);
-      for (const cell of this.slots.values()) if (cell.seeded) this.representation(cell);
+      for (const cell of this.slots.values()) if (cell.seeded && !isText(cell)) this.representation(cell);
     }
     for (const [element, lists] of this.listeners) if (lists.change.length) control(this, element, element.offset);
     this.groups = groupListeners(this);
@@ -111,12 +111,12 @@ class Analysis extends Interpreter {
   representation(cell) {
     let r = this.representations.get(cell);
     if (!r) {
-      r = cell.slot?.prop === 'text' ? new TextRepresentation(this, cell) : new CellRepresentation(this, cell);
+      r = new CellRepresentation(this, cell);
       this.representations.set(cell, r);
       if (cell === this.seed) r.places.set('value:int', SEED_STATE);
       this.grew = true;
       // Encoding the starting value also notes its kind and its texts.
-      cell.first = r.encode(cell.loadValue ?? cell.value);
+      r.encode(cell.loadValue);
     }
     return r;
   }
@@ -181,7 +181,7 @@ class Analysis extends Interpreter {
     this.results = [];
     for (const cell of [...this.loadCells, ...this.slots.values(), ...(this.seed ? [this.seed] : [])]) {
       cell.flags = null;
-      cell.value = this.derived.get(cell) ?? this.representations.get(cell)?.current() ?? cell.loadValue;
+      cell.value = isText(cell) ? text(OLD_TEXT) : this.derived.get(cell) ?? this.representations.get(cell)?.current() ?? cell.loadValue;
     }
     this.studyViews();
     let problem = null;
@@ -201,9 +201,9 @@ class Analysis extends Interpreter {
 
   runGroup(group) {
     const columns = this.columns = new Columns(this, group.members.length);
-    const changes = new Map();
-    const stale = new Set();
-    this.rehearse(() => {
+    const changes = new Map(), texts = new Map(), stale = new Set();
+    const depth = this.branches.length;
+    const run = () => {
       const log = this.branches.at(-1).log;
       if (group.kind === 'click') {
         // A disabled button does not react.
@@ -219,12 +219,21 @@ class Analysis extends Interpreter {
       for (const cell of [...log.keys()]) {
         if (cell.freshness) { if (this.decide(cell.value.node) !== 1) stale.add(cell); continue; }
         if (this.derived.has(cell) || cell.value === log.get(cell)) continue;
+        if (isText(cell)) { texts.set(cell, cell.value); continue; }
         for (const [state, node] of this.representation(cell).encode(cell.value)) changes.set(state, node);
       }
-    });
+    };
+    this.rehearse(() => { try { run(); } catch (error) {
+      // The handler may only fail with the values the program starts with. Whatever it changed so far can change,
+      // so look again with those unknown.
+      if (error instanceof CompileError) {
+        for (const b of this.branches.slice(depth)) for (const cell of b.log.keys()) if (!cell.freshness && !isText(cell) && !this.derived.has(cell)) this.representation(cell);
+      }
+      throw error;
+    } });
     columns.close();
     this.columns = null;
-    return { group, columns, changes, stale, inputs: new Map(this.rangeOfInput) };
+    return { group, columns, changes, texts, stale, inputs: new Map(this.rangeOfInput) };
   }
 
   isDisabled(element) {
@@ -248,10 +257,11 @@ class Analysis extends Interpreter {
       const say = (message, hint) => this.fail(cell.at, message, hint);
       if (home?.k !== 'array') say(`\`${cell.name}\` starts without an array and gets one later.`, 'Give it an array of full size at the start.');
       const n = home.items.length;
-      for (const { value } of list) {
+      for (const { value, when } of list) {
         if (value.k !== 'array') say(`\`${cell.name}\` can be an array or something else.`, 'Always keep an array in it.');
         if (value.items.length !== n) say(`\`${cell.name}\` changes from ${n} to ${value.items.length} items. Arrays must keep their length.`, 'Make the array full-size at the start, and count in a variable how much of it is used.');
-        if (value !== home && (value.permanent || holders(value).some(c => c !== cell))) say(`\`${cell.name}\` ends up sharing its array with another variable.`, 'Copy the values: other.slice().');
+        const isShared = () => holders(value).some(c => c !== cell && listOf(c.value).some(x => x.value === value && !this.neverBoth(x.when, when)));
+        if (value !== home && (value.permanent || isShared())) say(`\`${cell.name}\` ends up sharing its array with another variable.`, 'Copy the values: other.slice().');
       }
       if (this.loadCells.some(c => c !== cell && listOf(c.loadValue).concat(listOf(c.value)).some(x => x.value === home))) {
         say(`\`${cell.name}\` gets a new array, but another variable still uses the old one.`, 'Change the values in a loop instead of making a new array.');
@@ -265,6 +275,9 @@ class Analysis extends Interpreter {
       });
     }
   }
+
+  /** list[i] = [0, 0] puts the new array in one place, although it may be any place. */
+  neverBoth(a, b) { const d = this.decideUnder([[a, 1]], b); return d === 0 || d === 'never'; }
 
   // ---------------------------------------------------------------- 3. which parts of the page are always fresh?
 
@@ -430,7 +443,20 @@ class Analysis extends Interpreter {
     return out;
   }
 
+  /** Decides how each text that can be out of date is remembered, now that everything it can show is known. */
+  rememberTexts() {
+    for (const cell of this.slots.values()) {
+      const writers = this.results.filter(r => r.texts.has(cell));
+      if (!isText(cell) || this.derived.has(cell) || !(writers.length || cell.seeded)) continue;
+      const r = new TextRepresentation(this, cell);
+      r.learn([...writers.map(w => w.texts.get(cell).text), cell.loadValue.text]);
+      this.representations.set(cell, r);
+      for (const w of writers) for (const [state, node] of r.encode(w.texts.get(cell))) w.changes.set(state, node);
+    }
+  }
+
   model() {
+    this.rememberTexts();
     const start = this.startingState();
     this.settleChecks(start);
     this.rangeOfInput = new Map();
@@ -570,6 +596,8 @@ function renumber({ state, next, slots }, leader, seed) {
   };
 }
 
+const isText = cell => cell.slot?.prop === 'text';
+
 /** Every graph node directly inside a value. */
 function nodesOf(value) {
   if (value.node?.op) return [value.node];
@@ -578,7 +606,7 @@ function nodesOf(value) {
 }
 function nodesOfText(t) {
   switch (t.t) {
-    case 'lit': return [];
+    case 'lit': case 'old': return [];
     case 'cat': return t.parts.flatMap(nodesOfText);
     case 'sel': return [t.cond, ...nodesOfText(t.a), ...nodesOfText(t.b)];
     default: return [t.node];

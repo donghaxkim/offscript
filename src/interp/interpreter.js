@@ -177,8 +177,14 @@ export class Interpreter extends Machine {
       case 'text': return this.textIsNotEmpty(v.text);
       case 'undef': case 'null': return this.zero;
       case 'stale': throw new NotAView();
-      case 'mixed': return v.alternatives.reduce((sum, x) =>
-        this.or(sum, x.emptyElsewhere ? this.truthy(x.value, node) : this.and(x.when, this.truthy(x.value, node))), this.zero);
+      case 'mixed': {
+        const parts = v.alternatives.map(x => ({ ...x, truth: this.truthy(x.value, node) }));
+        const sum = parts.reduce((rest, x) => this.or(rest, x.emptyElsewhere ? x.truth : this.and(x.when, x.truth)), this.zero);
+        if (parts.length < 3) return sum;
+        // Say it as "not null and ...", so that inside if (x) we know that x is not null.
+        const notEmpty = this.not(parts.filter(x => x.truth === this.zero).reduce((rest, x) => this.or(rest, x.when), this.zero));
+        return parts.every(x => isConst(x.truth)) ? notEmpty : this.and(notEmpty, sum);
+      }
       default: return this.one;
     }
   }
