@@ -8,6 +8,11 @@
 
 **Status of facts.** Tested results are in `docs/research/technical.md` and `docs/research/prior-art.md`. Anything marked *assumption* has not been tested.
 
+**Status, 23 December 2026: built.** Everything in Part 2 is done. Part 3 is next and belongs to the owner. What changed from this plan:
+- The cut features came back (objects, `toFixed`, `switch`, `className`, `style`, timers you can stop) after a check found that only 1 of 8 ordinary apps compiled. Clicks on any element were added. Current state: `docs/SUPPORTED.md`.
+- Of 20 ordinary apps written before looking at the limits, 15 compile unchanged, 2 more after following the message, and 3 can never work.
+- Snake passes: no wrong state and no lost ticks at 4x slowdown. At 8x it loses ticks.
+
 ---
 
 # Part 1. What we are building
@@ -93,15 +98,15 @@ The review is in `docs/reviews/plan-review.md`. Its findings are **binding requi
 ### Tasks
 Every task: failing test first, commit only your own files, report in `docs/reports/`, then a separate reviewer.
 
-- [ ] **1a. Back end** (`graph ranges emit runtime errors`). Tested from hand-written AppModels and the in-browser expression fuzz (50,000 expressions: fractions, negatives, 99,999, 10^6, 2x10^9, string choices). Counter works by mouse, tap, Enter, Space, timer, checkbox, select. Switches scoped so the page's own popovers survive.
-- [ ] **1b. Front end** (`frontend interp classes`). Every supported feature has a test; every unsupported one has a test asserting the error, its line and its hint. 2,000 random programs: `evaluate(graph)` equals really running the JavaScript.
-- [ ] **1c. Join** (`index assemble bin`). The three spike apps compile unchanged and match for 300 clicks each. Output self-check. Friendly command line.
-- [ ] **2. Truth machine** (`test/differential.js`, `test/fuzz-browser.js`). Built by someone else, starting beside 1a. Compares stored state **and** visible result after every event. Must fail on at least five planted bugs.
-- [ ] **3. Examples:** counter, calculator, tictactoe, pizza, memory, snake. No warnings, 300 matching clicks each, good on a 360 px screen. Snake gate: no lost ticks and no mismatches at 4x slowdown.
-- [ ] **4. Site and playground.** The landing page demo is compiled by offscript. The playground keeps the source in the link.
-- [ ] **5. Docs.** README, SUPPORTED, HOW-IT-WORKS.
-- [ ] **6. Launch kit.**
-- [ ] **7. Fresh-eyes check** by an agent that built nothing, then fixes.
+- [x] **1a. Back end** (`graph ranges emit runtime errors`). Tested from hand-written AppModels and the in-browser expression fuzz (50,000 expressions: fractions, negatives, 99,999, 10^6, 2x10^9, string choices). Counter works by mouse, tap, Enter, Space, timer, checkbox, select. Switches scoped so the page's own popovers survive.
+- [x] **1b. Front end** (`frontend interp classes`). Every supported feature has a test; every unsupported one has a test asserting the error, its line and its hint. 2,000 random programs: `evaluate(graph)` equals really running the JavaScript.
+- [x] **1c. Join** (`index assemble bin`). The three spike apps compile unchanged and match for 300 clicks each. Output self-check. Friendly command line.
+- [x] **2. Truth machine** (`test/differential.js`, `test/fuzz-browser.js`). Built by someone else, starting beside 1a. Compares stored state **and** visible result after every event. Must fail on at least five planted bugs.
+- [x] **3. Examples:** counter, calculator, tictactoe, pizza, memory, snake. No warnings, 300 matching clicks each, good on a 360 px screen. Snake gate: no lost ticks and no mismatches at 4x slowdown.
+- [x] **4. Site and playground.** The landing page demo is compiled by offscript. The playground keeps the source in the link.
+- [x] **5. Docs.** README, SUPPORTED, HOW-IT-WORKS.
+- [x] **6. Launch kit.**
+- [x] **7. Fresh-eyes check** by an agent that built nothing, then fixes.
 
 ---
 
