@@ -181,7 +181,7 @@ export const UNDER = 'offscript-u';
  */
 function coverRules(els, key) {
   const at = el => element(el, key), side = s => `${s}:anchor(${s},0px)!important`;
-  return `[${key}~=${COVER}]{all:unset!important;display:block!important;position:absolute!important;${['top', 'right', 'bottom', 'left'].map(side).join(';')};align-self:stretch!important;justify-self:stretch!important}
+  return `[${key}~=${COVER}]{all:unset!important;display:block!important;position:absolute!important;${['top', 'right', 'bottom', 'left'].map(side).join(';')};align-self:stretch!important;justify-self:stretch!important;border-radius:inherit!important}
 [${key}~=${COVER}]::before,[${key}~=${COVER}]::after{content:none!important}
 [${key}~=${UNDER}]{pointer-events:none!important}
 ${els.map((el, i) => `${at(el)}{anchor-name:--offscript-a${i}!important}\n${at(el)}>[${key}~=${COVER}]{position-anchor:--offscript-a${i}!important}`).join('\n')}
