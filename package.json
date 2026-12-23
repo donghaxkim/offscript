@@ -19,7 +19,8 @@
   },
   "scripts": {
     "test": "node --test --test-concurrency=1 test/*.test.js",
-    "prove": "node test/prove.js"
+    "prove": "node test/prove.js",
+    "build:site": "node site/build.js"
   },
   "dependencies": {
     "acorn": "^8.19.2",
