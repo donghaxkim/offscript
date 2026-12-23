@@ -479,7 +479,13 @@ export function randomProgram(seed) {
     w.line('const others = [];');
     html.push('<button id="others">all</button>');
     w.line("$('others').onclick = () => { others.forEach(f => f()); };");
-    for (let i = 0; i < cells; i++) html.push(`<button class="cell"></button>`);
+    const made = w.chance(0.3) ? w.int(1, 3) : 0;
+    if (!made) for (let i = 0; i < cells; i++) html.push(`<button class="cell"></button>`);
+    else html.push('<div id="board">...</div>');
+    // Or the script makes them while the page loads.
+    if (made === 1) w.line(`$('board').innerHTML = ''; for (let i = 0; i < ${cells}; i++) { const c = document.createElement('button'); c.classList.add('cell'); c.textContent = i * 2; $('board').appendChild(c); }`);
+    if (made === 2) w.line(`$('board').innerHTML = Array(${cells}).fill('x').map((x, i) => \`<b>\${i}</b><button class="cell" onclick="count1 = (count1 + \${i}) % 9">\${x}</button>\`).join('');`);
+    if (made === 3) w.line(`for (let i = 0; i < ${cells}; i++) { const row = document.createElement('div'), c = document.createElement('button'); c.className = 'cell'; row.append('>', c); $('board').prepend(row); }`);
     w.block(`document.querySelectorAll('.cell').forEach((cell, i) => {`, () => {
       // Every button can have variables of its own, which its handler, or another one, may change.
       const own = w.chance(0.4), shared = own && w.chance(0.5);

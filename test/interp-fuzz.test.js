@@ -2,8 +2,7 @@
 // To repeat one: SEED=1234 node --test test/interp-fuzz.test.js   (COUNT=... for more programs)
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePage } from '../src/frontend.js';
-import { compare, possibleEvents } from './helpers/sim.js';
+import { compare } from './helpers/sim.js';
 import { randomNumbers, randomProgram } from './helpers/programs.js';
 
 const EVENTS = 20;
@@ -12,13 +11,14 @@ const first = only ?? Number(process.env.FIRST ?? 1), count = only === null ? Nu
 
 function check(seed) {
   const { html, timer } = randomProgram(seed);
-  const events = possibleEvents(parsePage(html));
-  if (timer) events.push(['tick']);
   const next = randomNumbers(seed + 1e6);
-  const script = Array.from({ length: EVENTS }, () => events[Math.floor(next() * events.length)]);
+  const choose = events => {
+    if (timer) events.push(['tick'], ['tick']);
+    return Array.from({ length: EVENTS }, () => events[Math.floor(next() * events.length)]);
+  };
   const where = `Repeat with SEED=${seed}\n${html.split('\n').map((l, i) => `${i + 1}  ${l}`).join('\n')}`;
   let difference;
-  try { difference = compare(html, script); }
+  try { difference = compare(html, choose); }
   catch (e) {
     // The one refusal random programs may run into: the compiler could not prove that list[i] = [0, 0] leaves no
     // two places with the same array. That is an honest error, but it must stay rare.

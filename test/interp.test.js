@@ -118,7 +118,7 @@ const SAME = {
   // random
   'Math.random() in a handler': `let n = 0; $('a').onclick = () => { n = Math.floor(Math.random() * 6) + 1; show(n); if (Math.random() < 0.5) $('two').textContent = n; };`,
   'a shuffle at load': `const deck = [1, 2, 3, 4, 5, 6]; for (let i = 5; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; } let i = 0; $('a').onclick = () => { i = (i + 1) % 6; show(deck[i]); }; show(deck.join());`,
-  'sort, reverse and friends': `let list = [5, 1, 4, 1], people = [{ n: 'b', p: 2 }, { n: 'a', p: 2 }, { n: 'c', p: 1 }]; let k = 0; $('a').onclick = () => { k = (k + 3) % 7; list[k % 4] = k; list.sort((a, b) => b - a); people[k % 3].p = k % 4; people.sort((a, b) => a.p - b.p); show(list.join() + people.map(x => x.n + x.p).join('') + list.at(-1) + list.at(k % 4) + list.lastIndexOf(1) + ['b', 'a', 'B'].sort().join('') + [10, 9].sort().join()); }; $('b').onclick = () => { list.reverse(); show(list.toReversed().toString() + [[1], [k]].flat() + list.flatMap(x => [x, k]).length); for (const [i, x] of list.entries()) if (x > 3) list[i] = i; };`,
+  'sort, reverse and friends': `let list = [5, 1, 4, 1]; let k = 0; $('a').onclick = () => { k = (k + 3) % 7; list[k % 4] = k; list.sort((a, b) => b - a); show(list.join() + list.at(-1) + list.at(k % 4) + list.lastIndexOf(1) + ['b', 'a', 'B'].sort().join('') + [10, 9].sort().join()); }; $('b').onclick = () => { list.reverse(); show(list.toReversed().toString() + [[1], [k]].flat().join() + list.flatMap(x => [x, k]).length); for (const [i, x] of list.entries()) if (x > 3) list[i] = i; };`,
   'powers, signs and kinds': `let n = -5, x = null; $('a').onclick = () => { n += 3; if (n > 30) n = -20; x = x === null ? n : null; show(n ** 2 + Math.pow(n, 3) + ' ' + Math.sign(n) + typeof x + typeof 'a' + typeof n + typeof show + Number.isInteger(n / 2) + isNaN(n) + (Math.PI * n).toFixed(2)); };`,
   'in, and a deep copy': `const o = { a: 1, in: { b: [1, 2] } }; let k = 'a'; $('a').onclick = () => { const c = structuredClone(o); c.in.b[0]++; o.a = (o.a + c.in.b[0]) % 7; k = k === 'a' ? 'q' : 'a'; show(o.a + ' ' + o.in.b[0] + (k in o)); };`,
   // objects
@@ -164,6 +164,10 @@ for (const [name, script] of Object.entries(SAME)) test(name, () => { same(page(
 test('rows moved around in a grid', () => {
   // The state belongs to the rows, not to their place in the grid, so names such as grid[0][1] do not match here.
   same(page(`let grid = [[1, 1], [2, 2], [3, 3]]; const all = () => show(grid.map(r => r.join('')).join('|')); $('a').onclick = () => { [grid[0], grid[2]] = [grid[2], grid[0]]; grid[0][1] = (grid[0][1] + 1) % 10; all(); }; $('b').onclick = () => { grid[1][0] = (grid[1][0] + 4) % 9; all(); };`), [], { names: () => false });
+});
+
+test('sorting a list of objects', () => {
+  same(page(`const people = [{ n: 'b', p: 2 }, { n: 'a', p: 2 }, { n: 'c', p: 1 }]; let k = 0; $('a').onclick = () => { k = (k + 3) % 7; people[k % 3].p = k % 4; people.sort((a, b) => a.p - b.p); show(people.map(x => x.n + x.p).join('')); }; $('b').onclick = () => { const top = [...people].sort((a, b) => b.p - a.p)[0]; top.p = (top.p + 1) % 5; show(top.n); };`), [], { names: () => false });
 });
 
 test('onclick in the HTML', () => {

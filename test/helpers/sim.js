@@ -229,6 +229,7 @@ export const canBeUsed = (run, key, hides) => { for (let e = run.get(key); e; e 
 /** Compiles and runs both sides with the same events. Returns null, or the first difference. */
 export function compare(html, events, { names, hides } = {}) {
   const page = parsePage(html), model = interpret(page);
+  if (typeof events === 'function') events = events(possibleEvents(page));      // with the buttons that the script made
   const a = new ModelRun(model, page), b = new RealRun(parsePage(html));     // building changes a page, so each has its own
   b.styleNames = page.styleRules?.names;
   const look = step => {
