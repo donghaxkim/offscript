@@ -20,6 +20,16 @@ export function isBoolean(n) {
   return BOOLEAN.has(n.op) || (n.op === 'sel' && isBoolean(n.args[1]) && isBoolean(n.args[2]));
 }
 
+/** `eq` says that x has one constant value. Then this is the value of another test of x (or of its opposite), else null. */
+function settledBy(eq, test) {
+  if (test.op === 'not') { const v = settledBy(eq, test.args[0]); return v === null ? null : 1 - v; }
+  if (test.op !== 'eq' || eq === test) return eq === test ? 1 : null;
+  const [x, k] = isConst(eq.args[0]) ? [eq.args[1], eq.args[0]] : eq.args;
+  if (!isConst(k)) return null;
+  const other = test.args[0] === x ? test.args[1] : test.args[1] === x ? test.args[0] : null;
+  return other && isConst(other) ? +(other.value === k.value) : null;
+}
+
 export class Graph {
   constructor() { this.nodes = []; this.index = new Map(); }
 
@@ -60,6 +70,13 @@ export class Graph {
         if (a.op === 'not') return this.op('sel', a.args[0], c, b);
         if (b.op === 'sel' && b.args[0] === a) return this.op('sel', a, b.args[1], c);
         if (c.op === 'sel' && c.args[0] === a) return this.op('sel', a, b, c.args[2]);
+        // x is 3, so `x == 5` is decided. And "not 3, but 5" is just "5". Lists of buttons are full of these.
+        if (a.op === 'eq') {
+          const known = settledBy(a, b);
+          if (known !== null) return this.op('sel', a, this.constant(known), c);
+          if (is(b, 0) && settledBy(a, c) === 0 && c.op === 'eq') return c;
+          if (is(b, 1) && settledBy(a, c) === 1 && c.op === 'not') return c;
+        }
         break;
     }
     if (ORDER_FREE.has(name) && a.id > b.id) return this.#make(name, [b, a]);

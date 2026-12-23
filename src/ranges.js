@@ -14,7 +14,7 @@ const FULL = { min: -Infinity, max: Infinity, isInt: false };
 const BUDGET = 100;                        // expressions looked at again per branch
 const FACTS = 250;                          // facts worked out per expression, or shared conditions double at every level
 const DEEP = 6;                             // conditions held in mind at once
-const EXACT_ROUNDS = 3, FINE_ROUNDS = 6, MAX_ROUNDS = 20, POLISH_ROUNDS = 2;
+const EXACT_ROUNDS = 3, FINE_ROUNDS = 6, MAX_ROUNDS = 20, LAST_ROUND = 200, POLISH_ROUNDS = 2;
 const SAFE = 1e12;                          // above this, whole-number reasoning about division is not trusted
 
 const range = (min, max, isInt) => ({ min, max, isInt });
@@ -111,10 +111,18 @@ class Analysis {
     this.inChoice = false;
     this.#inputs();
     // A one-word summary of the leaves below each node. Different leaves may share a bit; that only costs time.
+    // And the exact set of states below it: only what depends on a state that grew has to be worked out again.
     this.mask = new Map();
-    for (const n of this.nodes) this.mask.set(n, n.args.length
-      ? n.args.reduce((m, x) => m | this.mask.get(x), 0)
-      : n.op === 'const' ? 0 : 1 << (n.id % 31));
+    this.below = new Map();
+    const words = Math.ceil(model.state.length / 32);
+    let leaves = 0;
+    for (const n of this.nodes) {
+      this.mask.set(n, n.args.length ? n.args.reduce((m, x) => m | this.mask.get(x), 0) : n.op === 'const' ? 0 : 1 << (leaves++ % 32));
+      const below = new Uint32Array(words);
+      if (n.op === 'state') below[n.value >> 5] |= 1 << (n.value & 31);
+      for (const x of n.args) { const other = this.below.get(x); for (let i = 0; i < words; i++) below[i] |= other[i]; }
+      this.below.set(n, below);
+    }
   }
 
   #inputs() {
@@ -321,7 +329,7 @@ class Analysis {
   #pass(state, changed) {
     const nothing = new Known();
     for (const n of this.nodes) {
-      if (changed !== null && !(this.mask.get(n) & changed)) continue;
+      if (changed !== null && !this.below.get(n).some((word, i) => word & changed[i])) continue;
       let r;
       if (n.op === 'const') r = range(n.value, n.value, Number.isInteger(n.value));
       else if (n.op === 'state') r = state[n.value];
@@ -341,10 +349,15 @@ class Analysis {
     const { model } = this;
     // The generator starts somewhere else on every visit, not only at `init`.
     const start = model.state.map(s => s.id === model.seed ? range(0, 99990, true) : range(s.init, s.init, true));
-    const many = this.#steps(false), few = this.#steps(true), stateNode = new Map(this.nodes.filter(n => n.op === 'state').map(n => [n.value, n]));
-    const bits = ids => ids.reduce((m, id) => m | (stateNode.has(id) ? this.mask.get(stateNode.get(id)) : 0), 0);
+    const many = this.#steps(false), few = this.#steps(true);
+    const bits = ids => { const set = new Uint32Array(Math.ceil(model.state.length / 32)); for (const id of ids) set[id >> 5] |= 1 << (id & 31); return set; };
     // Whole numbers only: the emitter refuses to store a fraction.
-    const after = id => ({ ...this.base.get(model.next[id]), isInt: true });
+    // And a true/false state is 0 or 1, a text state is a number in the list of texts, whatever growth would suggest.
+    const kinds = model.state.map(s => (s.type === 'bool' ? range(0, 1, true) : s.type === 'str' ? range(0, model.strings.length - 1, true) : FULL));
+    const after = id => meet({ ...this.base.get(model.next[id]), isInt: true }, kinds[id]) ?? kinds[id];
+    // Rounds are counted per state, from the moment it starts to change. A state may first change long after another
+    // began to grow, and must not jump to infinity because of that.
+    const rounds = start.map(() => 0);
     let state = [...start], changed = null;
     for (let round = 0; ; round++) {
       this.#pass(state, changed);
@@ -353,8 +366,9 @@ class Analysis {
         const r = hull(old, after(id));
         if (same(r, old)) return old;
         grown.push(id);
-        if (round < EXACT_ROUNDS) return r;
-        const far = round >= MAX_ROUNDS, steps = round < FINE_ROUNDS ? many : few;
+        const mine = rounds[id]++;
+        if (mine < EXACT_ROUNDS) return r;
+        const far = mine >= MAX_ROUNDS || round >= LAST_ROUND, steps = mine < FINE_ROUNDS ? many : few;
         return range(r.min < old.min ? (far ? -Infinity : steps.findLast(s => s <= r.min) ?? -Infinity) : r.min,
           r.max > old.max ? (far ? Infinity : steps.find(s => s >= r.max) ?? Infinity) : r.max, true);
       });

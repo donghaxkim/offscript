@@ -169,8 +169,10 @@ class Emitter {
         }
         if (u.cond && !out.stored) {
           const test = this.#test(n);
+          // Too long to repeat inside others: kept as 0 or 1. The test itself is stored and not the formula, because
+          // count() asked for what is inside it as tests only; there may be no values to calculate with.
           if (test.size <= LONG && test.depth <= DEEP) out.cond = test;
-          else store();
+          else { out.value = this.#store(n, atom(`if(${test.text}:1;else:0)`, { chain: test.chain, depth: test.depth + 1 }), true); out.stored = true; }
         }
       }
     }
@@ -179,8 +181,16 @@ class Emitter {
   /** A test for if() or @container that is true when n is 1. */
   cond(n) {
     if (isConst(n)) throw new Error('A decided condition should have been removed');
-    const { cond, value } = this.done.get(n);
-    return cond ?? { text: `style(${value.name}:1)`, not: `not style(${value.name}:1)`, depth: 0, chain: value.chain, size: value.size };
+    const { cond } = this.done.get(n);
+    if (cond) return cond;
+    const { name, chain } = this.single(n), text = `style(${name}:1)`;
+    return { text, not: `not ${text}`, depth: 0, chain, size: text.length };
+  }
+  /** A value in one variable, for style(). What is tested there is 0, 1 or a text number, even if its range was not proven. */
+  single(n) {
+    const out = this.done.get(n);
+    if (out.value.name) return out.value;
+    return out.single ??= this.#store(n, out.value, true);
   }
 
   #leaf(n) {
@@ -194,8 +204,8 @@ class Emitter {
   }
 
   /** Gives an expression its own variable, or two. */
-  #store(n, e) {
-    const name = `t${this.temporaries.length}`, chain = e.chain + 1, big = !this.isSmall(n);
+  #store(n, e, single = false) {
+    const name = `t${this.temporaries.length}`, chain = e.chain + 1, big = !single && !this.isSmall(n);
     const x = evaluate(n, this.start, this.startMemo);
     this.startsWith(big ? [`${name}h`, `${name}l`] : [name], Number.isFinite(x) ? x : 0);
     this.longest = Math.max(this.longest, chain);
@@ -270,7 +280,7 @@ class Emitter {
   #test(n) {
     const direct = this.#direct(n);
     if (direct) {
-      const { name, chain } = this.value(direct[0]), text = `style(${name}:${direct[1] + 0})`;
+      const { name, chain } = this.single(direct[0]), text = `style(${name}:${direct[1] + 0})`;
       return { text, not: `not ${text}`, depth: 0, chain, size: text.length };
     }
     if (n.op === 'not') { const t = this.cond(this.args(n)[0]); return { ...t, text: t.not, not: t.text }; }
@@ -377,7 +387,7 @@ class Emitter {
         return parts.length ? parts.map(p => this.content(p, counters, whole && parts.length === 1, memo)).join(' ') : nothing;
       }
       case 'pick': {
-        const { name } = this.value(t.node), show = s => (s ? quote(s) : nothing), last = t.options.at(-1);
+        const { name } = this.single(t.node), show = s => (s ? quote(s) : nothing), last = t.options.at(-1);
         const tests = t.options.slice(0, -1).map(([id, s]) => `style(${name}:${id}):${show(s)};`).join('');
         return tests ? `if(${tests}else:${show(last?.[1] ?? '')})` : show(last?.[1] ?? '');
       }
@@ -455,7 +465,7 @@ export function emit(model, { fallback = true, prefix = '', key = 'data-k', trac
   const classVars = [], propVars = [], layered = [], shown = [], fixed = new Map();
   /** The variable that holds a 0/1 node, for rules in the page's CSS. */
   const variable = node => {
-    if (!isConst(node)) return e.value(node).name;
+    if (!isConst(node)) return e.single(node).name;
     if (!fixed.has(node.value)) { fixed.set(node.value, v(`k${node.value}`)); numbers.push(v(`k${node.value}`)); reads.push(`${v(`k${node.value}`)}:${node.value}`); }
     return fixed.get(node.value);
   };
