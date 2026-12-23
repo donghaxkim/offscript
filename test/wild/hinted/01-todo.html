@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Morning checklist</title>
+<style>
+  body { font-family: sans-serif; max-width: 360px; margin: 2rem auto; }
+  button { all: unset; display: block; cursor: pointer; padding: 8px; list-style: none; }
+  button.done { text-decoration: line-through; color: #999; }
+</style>
+</head>
+<body>
+  <h1>Morning checklist</h1>
+  <ul id="list">
+    <li><button>Make the bed</button></li>
+    <li><button>Drink a glass of water</button></li>
+    <li><button>Stretch for five minutes</button></li>
+    <li><button>Plan the day</button></li>
+  </ul>
+  <p id="summary">0 of 4 done</p>
+  <button id="clear">Start over</button>
+  <script>
+    const items = document.querySelectorAll('#list button');
+    const summary = document.getElementById('summary');
+
+    function updateSummary() {
+      const done = document.querySelectorAll('#list button.done').length;
+      summary.textContent = `${done} of ${items.length} done`;
+    }
+
+    items.forEach(item => {
+      item.addEventListener('click', () => {
+        item.classList.toggle('done');
+        updateSummary();
+      });
+    });
+
+    document.getElementById('clear').addEventListener('click', () => {
+      items.forEach(item => item.classList.remove('done'));
+      updateSummary();
+    });
+  </script>
+</body>
+</html>

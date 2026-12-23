@@ -106,23 +106,24 @@ A text can be stored and compared if the compiler can list everything it can be,
 
 | Group | Works |
 |---|---|
-| Calculating | `+` `-` `*` `/` `%`, `++`, `--`, and `**` between fixed numbers |
+| Calculating | `+` `-` `*` `/` `%`, `++`, `--`, and `**` with a fixed power |
 | Comparing | `<` `<=` `>` `>=` `===` `!==`, and `==` `!=` when both sides have the same type |
 | Combining | `&&` `\|\|` `!` `??` `?:` `?.` |
 | Assigning | `=` `+=` `-=` `*=` `/=` `%=` `&&=` `\|\|=` `??=` |
+| Asking | `typeof`, and `in` on an object |
 
 ### Ready-made functions
 
 | On | Works |
 |---|---|
-| `Math` | `floor` `ceil` `trunc` `round` `abs` `min` `max` `random` |
-| Arrays | index, `length`, `forEach` `map` `some` `every` `find` `findIndex` `reduce` `includes` `indexOf` `join` `slice` `concat` `fill`; `filter` when the length of the result is known; `push` while the array is first being filled |
+| `Math` | `floor` `ceil` `trunc` `round` `abs` `sign` `min` `max` `random` `PI`, and `pow` of a whole number with a fixed power up to 4 |
+| Arrays | index, `length`, `forEach` `map` `some` `every` `find` `findIndex` `reduce` `includes` `indexOf` `join` `slice` `concat` `fill` `at` `reverse` `flat` `flatMap` `entries`; `sort((a, b) => a - b)`; `filter` when the length of the result is known; `push` while the array is first being filled |
 | `Object` | `keys` `values` `entries` `assign`; `freeze` while the page loads; `hasOwnProperty` on an object |
 | Numbers | `toFixed` with 0 to 3 digits, `toString` |
 | Texts that can only be one of a few | `toUpperCase` `toLowerCase` `trim` `charAt` `at` `slice` `substring` `includes` `startsWith` `endsWith` `indexOf` `repeat` `replace` `length` |
 | Any text | `padStart` `padEnd` |
 | Making arrays | `Array(n).fill(x)`, `Array.from({ length: n }, f)`, `[...list]`, `'a,b'.split(',')` |
-| Converting | `Number` `parseInt` `parseFloat` `String` `Boolean`, unary `+` |
+| Converting | `Number` `parseInt` `parseFloat` `String` `Boolean` `isNaN`, unary `+` |
 
 `Math.random()` starts from CSS `random()`, so each visit is different. In a browser without CSS `random()` it still runs, with the same series on every visit.
 
@@ -201,7 +202,7 @@ In the last column, code that ends in `;` is tested too.
 | Two variables that share an object made in a handler | `const row = [0, 0, 0, 0]; for (const x of list) row[0] += x; COLOURS[0] = row;` | Make things that last at the top, and change their values. |
 | Arrays that change length | `list.push(n);` | Make the array full-size at the start and keep a counter: `if (n < list.length) { list[n] = 1; n++; }` |
 | `pop` `shift` `unshift` `splice` | `list.pop();` | The same counter: `if (n > 0) n--;` |
-| `sort` | `list.sort();` | Two loops that swap: `for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) if (list[j] > list[j + 1]) [list[j], list[j + 1]] = [list[j + 1], list[j]];` |
+| `sort` without a function, on numbers that change | `list.sort();` | Say how to compare: `list.sort((a, b) => a - b);` This works for up to 12 values that change. |
 | `filter` when the result can have any length | `$('out').textContent = list.filter(x => x > n).length;` | Count: `let found = 0; for (const x of list) if (x > n) found++; $('out').textContent = found;` |
 | `Map` and `Set` | `const seen = new Set();` | An array of true and false: `const seen = [false, false, false];` |
 
@@ -216,8 +217,7 @@ In the last column, code that ends in `;` is tested too.
 | Functions that call themselves | `const f = x => x > 0 ? f(x - 1) : 0; n = f(n);` | A loop with a fixed number of rounds. |
 | `async`, promises, generators | `const wait = async () => 1;` | A timer that counts ticks. |
 | Bit operators | `n = n \| 0;` | `n = Math.trunc(n);` |
-| `**` with changing numbers | `n = n ** 2;` | `n = n * n % 1000;` |
-| `typeof` | `if (typeof n === 'number') n++;` | Leave the check out. |
+| A power that changes | `n = 2 ** n;` | A loop: `let power = 1; for (let i = 0; i < 10; i++) if (i < n) power *= 2; n = power % 100;` |
 | Regular expressions | `if (/ea/.test(word)) n++;` | Compare whole texts: `if (word === 'easy') n++;` |
 | Other `Math` functions | `n = Math.floor(Math.sqrt(n));` | A table of answers, if the numbers are small: `const ROOTS = [0, 1, 1, 1, 2, 2, 2, 2, 2, 3]; n = ROOTS[n % 10];` |
 
@@ -262,7 +262,7 @@ In the last column, code that ends in `;` is tested too.
 |---|---|---|
 | A timer faster than 200 ms | `setInterval(() => { n++; }, 100);` | `setInterval(() => { n++; }, 200);` |
 | Three timers | `setInterval(() => { n++; }, 500); setInterval(() => { n = 0; }, 5000); setInterval(() => { n = 2; }, 900);` | One timer that counts: `let ticks = 0; setInterval(() => { ticks++; n++; if (ticks === 10) { ticks = 0; n = 0; } }, 500);` |
-| `setTimeout` | `tabs[0].onclick = () => { setTimeout(() => { n = 0; }, 2000); };` | A countdown: `let left = 0; tabs[0].onclick = () => { left = 4; }; setInterval(() => { if (left > 0) { left--; if (left === 0) n = 0; } }, 500);` |
+| `setTimeout` | `tabs[0].onclick = () => { setTimeout(() => { n = 0; }, 2000); };` | A timer that counts down. It always runs, so the wait is right to within half a second: `let left = 0; tabs[0].onclick = () => { left = 4; }; setInterval(() => { if (left > 0) { left--; if (left === 0) n = 0; } }, 500);` |
 | Starting a timer that may be running already. JavaScript would then have two. | `let timer; tabs[0].onclick = () => { timer = setInterval(() => { n++; }, 500); };` | Stop the old one first, or leave when it runs. See below. |
 | A timer that changes a variable of the handler | `let timer = null; tabs[0].onclick = () => { let left = 3; clearInterval(timer); timer = setInterval(() => { left--; }, 500); };` | Declare `left` at the top. |
 | The date and the time | `const now = new Date();` | Nothing. A page without JavaScript cannot ask for the time. |

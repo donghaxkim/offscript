@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Rate us</title>
+<style>
+  .star { all: unset; font-size: 40px; cursor: pointer; color: #ccc; }
+  .star.selected { color: gold; }
+</style>
+</head>
+<body>
+  <h1>How was your stay?</h1>
+  <div id="stars">
+    <button class="star" data-value="1">★</button>
+    <button class="star" data-value="2">★</button>
+    <button class="star" data-value="3">★</button>
+    <button class="star" data-value="4">★</button>
+    <button class="star" data-value="5">★</button>
+  </div>
+  <p id="message">Click a star</p>
+  <script>
+    const stars = document.querySelectorAll('.star');
+    const message = document.getElementById('message');
+    const labels = ['Terrible', 'Poor', 'Okay', 'Good', 'Excellent'];
+    let rating = 0;
+
+    stars.forEach(star => {
+      star.addEventListener('click', e => {
+        rating = parseInt(e.target.dataset.value, 10);
+        stars.forEach(s => {
+          s.classList.toggle('selected', parseInt(s.dataset.value, 10) <= rating);
+        });
+        message.textContent = `${labels[rating - 1]} (${rating}/5)`;
+      });
+    });
+  </script>
+</body>
+</html>

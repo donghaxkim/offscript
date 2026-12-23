@@ -75,7 +75,7 @@ export class RealRun {
     };
     const math = Object.create(Math);
     math.random = () => (this.random = (this.random * 1103 + 12345) % 99991) / 99991;
-    this.context = vm.createContext({ document, Math: math, console: { log() {} }, 
+    this.context = vm.createContext({ document, Math: math, console: { log() {} }, structuredClone, 
       setInterval: (f, ms) => { const id = { timer: this.timers.length }; this.timers.push({ id, f, ms }); return id; },
       clearInterval: id => { this.timers = this.timers.filter(t => t.id !== id); }, addEventListener: (_, f) => this.loaded.push(f) });
     this.addHandlers(page.handlers);

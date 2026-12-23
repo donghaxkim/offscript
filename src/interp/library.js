@@ -1,6 +1,6 @@
 // What the browser gives a program: document, elements, arrays, Math, timers. Anything not listed here is an error.
 import { isConst } from '../graph.js';
-import { textOf } from '../frontend.js';
+import { textOf, walk } from '../frontend.js';
 import { REFLECTED, append, clear, createElement, createFragment, isBuilding, isOpen, readHtml, writeAttribute, writeClasses, writeHtml, writePlainText, writeStyleText } from './build.js';
 import { MOST_DIGITS, toFixedText } from './numbers.js';
 import { matchCondition, matches, parseSelector } from './selectors.js';
@@ -9,10 +9,11 @@ import { startTimer, stopTimer } from './timers.js';
 import { UNDEFINED, NULL, UNSET, STALE, num, bool, str, text, mixed, isContainer, isScalar, describe } from './values.js';
 
 const native = name => ({ k: 'native', name });
-const GLOBALS = ['document', 'window', 'globalThis', 'console', 'Math', 'Array', 'Object', 'Number', 'String', 'Boolean', 'parseInt', 'parseFloat', 'setInterval', 'clearInterval'];
+const GLOBALS = ['document', 'window', 'globalThis', 'console', 'Math', 'Array', 'Object', 'Number', 'String', 'Boolean', 'parseInt', 'parseFloat', 'setInterval', 'clearInterval', 'isNaN', 'structuredClone'];
 export const globals = () => new Map(GLOBALS.map(name => [name, native(name === 'globalThis' ? 'window' : name)]));
 
 const MATH = { floor: 1, ceil: 1, trunc: 1, round: 1, abs: 1, min: 2, max: 2 };
+const MATH_CONSTANTS = new Set(['PI', 'E', 'SQRT2', 'SQRT1_2', 'LN2', 'LN10', 'LOG2E', 'LOG10E']);
 export const RANDOM = { multiply: 1103, add: 12345, modulo: 99991, start: 12345 };
 
 // ---------------------------------------------------------------- names and indexes
@@ -110,7 +111,6 @@ function splitLetters(vm, s, node) {
 
 const hintFor = (object, name) => {
   if (['push', 'pop', 'shift', 'unshift', 'splice'].includes(name)) return 'Arrays keep their size. Use a fixed-size array and a variable that counts how much of it is used.';
-  if (name === 'sort') return 'Swap items with two nested loops.';
   if (name === 'toLocaleString') return 'The result depends on the language of the browser. Write the text as you want it.';
   if (object.k === 'array') return 'Use a for loop.';
   return 'See the list of supported features.';
@@ -434,7 +434,7 @@ function readElement(vm, e, name, key, node) {
       }
       if (isControl(e)) return vm.string(e.attrs.get('value') ?? 'on');
       if (e.tag === 'button') return vm.string(e.attrs.get('value') ?? '');
-      if (e.tag === 'input' || e.tag === 'textarea') vm.fail(node, 'Typed text cannot be read without JavaScript.', 'Use buttons, checkboxes or a <select>.');
+      if (e.tag === 'input' || e.tag === 'textarea') vm.fail(node, `${(e.attrs.get('type') ?? '').toLowerCase() === 'range' ? 'A slider' : 'Typed text'} cannot be read without JavaScript.`, 'Use buttons, checkboxes or a <select>.');
       break;
     }
   }
@@ -605,7 +605,7 @@ const EVENT_HINTS = {
 /** Checks that this element can report this event at all. */
 export function checkEvent(vm, e, event, node) {
   if (event === 'click') {
-    if (e.tag !== 'button') vm.fail(node, isControl(e) ? 'Clicks on checkboxes, radio buttons and lists are not supported.' : `Clicks on <${e.tag}> are not supported.`, isControl(e) ? "Use 'change'." : EVENT_HINTS.click);
+    if (e.tag !== 'button') vm.fail(node, isControl(e) ? 'Clicks on checkboxes, radio buttons and lists are not supported.' : `Clicks on <${e.tag}> are not supported.`, isControl(e) ? "Use 'change'." : 'Make it a <button>, which also works with the keyboard. This CSS makes it look like plain text again: button { all: unset; cursor: pointer }');
     for (const a of ['popovertarget', 'commandfor']) if (e.attrs.has(a)) vm.fail(e.offset, `A button with ${a} cannot also have a click handler.`, 'Use two buttons.');
     const type = (e.attrs.get('type') ?? '').toLowerCase();
     if (type !== 'button' && (isInForm(e) || e.attrs.has('form'))) vm.fail(e.offset, 'This button submits its form, which loads a new page.', 'Add type="button" to the button.');
@@ -874,6 +874,8 @@ function elementMethod(vm, e, name, args, node) {
     }
     case 'remove': case 'insertBefore': case 'replaceChildren': case 'removeChild':
       vm.fail(node, `\`${name}\` is not supported: elements cannot be added or removed.`, 'Put all elements in the HTML, and show or hide them with .hidden.'); break;
+    case 'focus': case 'blur': case 'scrollIntoView': case 'select':
+      vm.fail(node, `\`${name}()\` is not supported.`, 'Leave it out: without JavaScript only the person moves the focus and scrolls.'); break;
     case 'click': vm.fail(node, '`click()` is not supported.', 'Call the handler function directly.'); break;
   }
   vm.fail(node, `\`${name}()\` on an element is not supported.`, 'Supported: addEventListener, querySelector, querySelectorAll, getAttribute, classList.');
@@ -931,6 +933,17 @@ function nativeMethod(vm, object, name, args, node, scope) {
   switch (object) {
     case 'Math': return callMath(vm, name, args, node);
     case 'Object': return objectFunction(vm, name, args, node);
+    case 'Number': {
+      const v = vm.resolve(args[0] ?? UNDEFINED);
+      if (name === 'isNaN') return vm.boolean(false);
+      if ((name === 'isInteger' || name === 'isFinite') && v.k !== 'mixed') {
+        if (v.k !== 'num') return vm.boolean(false);
+        if (name === 'isFinite') return vm.boolean(true);
+        return vm.isWhole(v.node) ? vm.boolean(true) : bool(vm.equal(vm.graph.op('floor', v.node), v.node));
+      }
+      if (name === 'parseInt' || name === 'parseFloat') return callNative(vm, { name }, args, node);
+      break;
+    }
     case 'console': vm.warn(node, `console.${name} is left out of the compiled page.`, 'Remove it, or show the value in an element.'); return UNDEFINED;
     case 'Array':
       if (name === 'from') return arrayFrom(vm, node, scope);
@@ -965,6 +978,7 @@ function readNative(vm, object, name, node) {
     if (name === 'body' || name === 'documentElement') return element(vm.page.elements.find(e => e.tag === (name === 'body' ? 'body' : 'html')));
     vm.fail(node, `\`document.${name}\` is not supported.`, 'Use getElementById or querySelector.');
   }
+  if (object.name === 'Math' && MATH_CONSTANTS.has(name)) return vm.number(Math[name]);
   if (object.name === 'Math' && !(name in MATH) && name !== 'random') callMath(vm, name, [], node);
   vm.fail(node, `\`${object.name}.${name}\` is not supported here.`, 'Call it directly.');
 }
@@ -982,11 +996,27 @@ export function callNative(vm, f, args, node) {
     case 'String': return value ? vm.textValue(vm.toText(value, node.arguments[0])) : vm.string('');
     case 'Boolean': return bool(value ? vm.truthy(value, node) : vm.zero);
     case 'parseFloat': return vm.parseNumber(value ?? UNDEFINED, node.arguments[0] ?? node, parseFloat);
+    case 'isNaN': vm.toNumber(value ?? UNDEFINED, node.arguments[0] ?? node); return vm.boolean(false);
+    case 'structuredClone': return deepCopy(vm, value ?? UNDEFINED, node);
     case 'setInterval': return startTimer(vm, args, node);
     case 'clearInterval': vm.callNode = node; return stopTimer(vm, args);
     case 'Array': return emptyArray(vm, args, node);
   }
   vm.fail(node, `\`${f.name}\` cannot be called like this.`, 'See the list of supported features.');
+}
+
+function deepCopy(vm, value, node) {
+  const seen = new Map();
+  const copy = v => {
+    const x = vm.resolve(v);
+    if (isScalar(x) || x.k === 'undef' || x.k === 'null' || x.k === 'text') return x;
+    if (!isContainer(x) || x.isList) vm.fail(node, `${describe(x)[0].toUpperCase()}${describe(x).slice(1)} cannot be copied.`, 'Copy only numbers, texts, arrays and objects.');
+    if (seen.has(x)) return seen.get(x);
+    const out = x.k === 'array' ? vm.newArray(x.items.map(c => copy(vm.read(c))), node.at) : vm.newObject(x.keys.map((key, i) => [key, copy(vm.read(x.items[i]))]), node.at);
+    seen.set(x, out);
+    return out;
+  };
+  return copy(value);
 }
 
 export function construct(vm, node, scope) {
@@ -1021,7 +1051,12 @@ function arrayFrom(vm, node, scope) {
 
 function callMath(vm, name, args, node) {
   if (name === 'random') return random(vm);
-  if (!(name in MATH)) vm.fail(node, `\`Math.${name}\` is not supported.`, name === 'pow' ? 'Multiply instead: x * x.' : 'Supported: floor, ceil, trunc, round, abs, min, max, random.');
+  if (name === 'pow') return vm.binary('**', args[0] ?? UNDEFINED, args[1] ?? UNDEFINED, { ...node, left: node.arguments[0] ?? node, right: node.arguments[1] ?? node });
+  if (name === 'sign') {
+    const x = vm.toNumber(args[0] ?? UNDEFINED, node.arguments[0] ?? node);
+    return num(vm.graph.op('-', vm.graph.op('lt', vm.zero, x), vm.graph.op('lt', x, vm.zero)));
+  }
+  if (!(name in MATH)) vm.fail(node, `\`Math.${name}\` is not supported.`, name === 'sqrt' ? 'For a distance, compare squares: x * x + y * y < 100. For small whole numbers, use a table of answers.' : 'Supported: floor, ceil, trunc, round, abs, sign, min, max, pow with a small fixed power, random, PI.');
   if (!args.length) vm.fail(node, `Math.${name} needs a number.`, `Write Math.${name}(x).`);
   const numbers = (MATH[name] === 1 ? args.slice(0, 1) : args).map((a, i) => vm.toNumber(a, node.arguments[i]?.type === 'SpreadElement' ? node : node.arguments[i] ?? node));
   if (MATH[name] === 2) return num(numbers.reduce((a, b) => vm.graph.op(name, a, b)));
@@ -1085,6 +1120,39 @@ function arrayMethod(vm, array, name, args, node, self = array) {
       failFrozen(vm, array, node);
       for (const cell of items) vm.store(cell, args[0] ?? UNDEFINED, node);
       return array;
+    case 'at': {
+      const i = vm.toNumber(args[0] ?? vm.number(0), node.arguments[0] ?? node, 'an index');
+      const place = vm.select(vm.graph.op('lt', i, vm.zero), vm.graph.op('+', i, vm.graph.constant(items.length)), i);
+      return readIndex(vm, array, items, num(place), { property: node.arguments[0] ?? node, at: node.at, object: node });
+    }
+    case 'lastIndexOf': return num(values().reduce((rest, v, i) => vm.select(vm.same(v, args[0] ?? UNDEFINED, node, true), vm.graph.constant(i), rest), vm.graph.constant(-1)));
+    case 'toString': return arrayMethod(vm, array, 'join', [], node);
+    case 'entries': return fresh(values().map((v, i) => vm.newArray([vm.number(i), v], node.at)));
+    case 'keys': return fresh(items.map((_, i) => vm.number(i)));
+    case 'values': return fresh(values());
+    case 'flat': case 'flatMap': {
+      if (name === 'flat' && args.length) vm.fail(node, 'flat with a depth is not supported.', 'Write .flat().');
+      const list = name === 'flat' ? values() : values().map((v, i) => vm.resolve(callback(v, i)));
+      return fresh(list.flatMap(v => {
+        const x = vm.resolve(v);
+        if (x.k === 'mixed' && x.alternatives.some(a => a.value.k === 'array')) return vm.itemsOf(mergedArray(vm, x) ?? x, node);
+        return x.k === 'array' && !x.isList ? x.items.map(cell => vm.read(cell)) : [x];
+      }));
+    }
+    case 'reverse': {
+      failFrozen(vm, array, node);
+      const list = values().reverse();
+      items.forEach((cell, i) => vm.store(cell, list[i], node));
+      return self;
+    }
+    case 'toReversed': return fresh(values().reverse());
+    case 'toSorted': case 'sort': {
+      if (name === 'sort') failFrozen(vm, array, node);
+      const list = sorted(vm, values(), args[0], node);
+      if (name === 'toSorted') return fresh(list);
+      items.forEach((cell, i) => vm.store(cell, list[i], node));
+      return self;
+    }
     case 'push':
       failFrozen(vm, array, node);
       if (!canGrow(vm, array)) failGrow(vm, node);
@@ -1092,6 +1160,40 @@ function arrayMethod(vm, array, name, args, node, self = array) {
       return vm.number(items.length);
   }
   return readOne(vm, array, { k: 'name', name }, node.callee);          // explains what to write instead
+}
+
+const MOST_SORTED = 12;
+/** Neighbours change places until everything is in order. Equal items keep their order, as in JavaScript. */
+function sorted(vm, list, compare, node) {
+  if (list.some(v => vm.decide(vm.isMissing(v, false)) !== 0)) vm.fail(node, 'Sorting a list with undefined in it is not supported.', 'Give every place a value.');
+  if (!compare || vm.resolve(compare).k === 'undef') {
+    const texts = list.map(v => (isScalar(vm.asString(v)) ? fixedText(vm, v) : null));
+    if (texts.includes(null)) vm.fail(node, 'Without a function, sort puts numbers in the order of their text: 10 before 9. Here that is only supported for values that never change.', 'Write list.sort((a, b) => a - b).');
+    return list.map((v, i) => [v, texts[i]]).sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)).map(x => x[0]);
+  }
+  // Browsers compare in an order of their own, so the function must do nothing but compare, and say 0 for equal items.
+  const f = vm.resolve(compare), seedBefore = vm.seed?.value;
+  const asNumber = (a, b) => {
+    const order = vm.resolve(vm.call(f, [a, b], node));
+    if (order.k !== 'num') vm.fail(node, `The function for sort must give a number, but gives ${describe(order)}.`, 'Write list.sort((a, b) => a - b).');
+    return order.node;
+  };
+  const isZero = n => (isConst(n) ? n.value === 0 : n.op === '-' ? n.args[0] === n.args[1] : n.op === 'sel' && isZero(n.args[1]) && isZero(n.args[2]));
+  let changes = false;
+  if (f.node) walk(f.node, n => { if (n.type === 'AssignmentExpression' || n.type === 'UpdateExpression') changes = true; });
+  const isPure = !changes && list.every(v => isZero(asNumber(v, v)));
+  if (vm.seed?.value !== seedBefore) vm.fail(node, 'Sorting with Math.random() is not supported: every browser gives another result.', 'Shuffle with a loop: for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }');
+  if (!isPure) vm.fail(node, 'The function for sort must give 0 for two equal items, and change nothing.', 'Write list.sort((a, b) => a - b).');
+  const out = [...list];
+  for (let end = out.length - 1; end > 0; end--) {
+    for (let i = 0; i < end; i++) {
+      const swap = vm.graph.op('lt', vm.zero, asNumber(out[i], out[i + 1])), d = vm.decide(swap);
+      if (d === 0) continue;
+      if (d === undefined && out.length > MOST_SORTED) vm.fail(node, `Sorting more than ${MOST_SORTED} values that change is not supported.`, 'Use a shorter list, or keep it in order while you change it.');
+      [out[i], out[i + 1]] = d === 1 ? [out[i + 1], out[i]] : [vm.merge(swap, out[i + 1], out[i]), vm.merge(swap, out[i], out[i + 1])];
+    }
+  }
+  return out;
 }
 
 /** some, every, find, findIndex: they stop calling the function at the first hit. */

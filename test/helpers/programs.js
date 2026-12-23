@@ -65,6 +65,8 @@ class Writer {
       () => `(${n()} || ${n()})`,
       () => `(${n()} && ${n()})`,
       () => `Number(${this.bool(d - 1)})`,
+      () => `Math.sign(${n()})`,
+      () => { const a = this.find('nums'); return a ? `(${a.name}.at(${this.int(-a.size, a.size - 1)}) + ${a.name}.lastIndexOf(${n()}))` : n(); },
       () => { const a = this.find('nums'); return a ? `${a.name}.${this.pick([`indexOf(${n()})`, 'length', `reduce((sum, x) => sum + x, 0)`, `findIndex(x => x > ${n()})`])}` : n(); },
       () => { const w = this.find('maybe'); return w ? `(${w.name} === null ? ${n()} : ${w.name} + 1)` : n(); },
       () => this.property('num', d) ?? n(),
@@ -227,6 +229,8 @@ class Writer {
           () => `${name} = ${name}.map((x, i) => ${this.small(`x + i * ${this.int(-1, 2)} + ${this.num(1)}`)});`,
           () => `${name} = [${Array.from({ length: size }, () => this.int(0, 9)).join(', ')}];`,
           () => `${name}.fill(${this.int(0, 3)});`,
+          () => `${name}.sort((a, b) => ${this.pick(['a - b', 'b - a', 'a % 3 - b % 3', '(a > 4 ? 1 : 0) - (b > 4 ? 1 : 0) || b - a'])});`,
+          () => `${name}.reverse();`,
           () => `if (${this.bool(1)}) ${name} = Array(${size}).fill(${this.small(this.num(1))});`,
         ));
         return false;

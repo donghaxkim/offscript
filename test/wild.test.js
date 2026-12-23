@@ -43,7 +43,11 @@ const read = name => readFileSync(new URL(`./wild/${name}.html`, import.meta.url
 
 test('every app is in one of the two lists', () => assert.deepEqual([...Object.keys(WORKS), ...Object.keys(REFUSED)].sort(), files));
 
-for (const [name, { hides = '', warns = [] }] of Object.entries(WORKS)) test(`${name} compiles, and 200 random events give the same`, () => {
+/** The refused apps, changed as the messages say. This checks that the hints lead somewhere. */
+const HINTED = { '01-todo': {}, '08-star-rating': {}, '11-hangman': {}, '13-pomodoro': { warns: [EARLY] }, '16-seat-picker': {}, '20-connect-four': {} };
+const all = [...Object.entries(WORKS), ...Object.entries(HINTED).map(([name, x]) => [`hinted/${name}`, x])];
+
+for (const [name, { hides = '', warns = [] }] of all) test(`${name} compiles, and 200 random events give the same`, () => {
   const html = read(name), page = parsePage(html), { sources } = interpret(page);
   const { warnings } = compile(html).report;
   assert.equal(warnings.length, warns.length, JSON.stringify(warnings));
@@ -58,4 +62,6 @@ for (const [name, [message, why]] of Object.entries(REFUSED)) test(`${name} is r
   assert.throws(() => compile(read(name)), e => e instanceof CompileError && e.line > 0 && e.hint.length > 10 && message.test(e.message));
 });
 
-test('the hit rate', t => { t.diagnostic(`${Object.keys(WORKS).length} of ${files.length} compile as they are`); });
+test('the hit rate', t => {
+  t.diagnostic(`${Object.keys(WORKS).length} of ${files.length} compile as they are, ${Object.keys(HINTED).length} more after following the messages`);
+});

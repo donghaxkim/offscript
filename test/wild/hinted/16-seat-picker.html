@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pick your seats</title>
+<style>
+  .row { display: flex; }
+  .seat { all: unset; width: 32px; height: 28px; margin: 4px; background: #ccd; border-radius: 6px 6px 0 0; cursor: pointer; }
+  .seat.selected { background: #6a6; }
+  .seat.occupied { background: #555; cursor: not-allowed; }
+</style>
+</head>
+<body>
+  <h1>Pick your seats</h1>
+  <select id="movie">
+    <option value="10">Space Whales ($10)</option>
+    <option value="12">The Long Kettle ($12)</option>
+    <option value="8">Socks: A Mystery ($8)</option>
+  </select>
+  <div class="container">
+    <div class="row">
+      <button class="seat"></button><button class="seat"></button><button class="seat occupied"></button><button class="seat"></button><button class="seat"></button>
+    </div>
+    <div class="row">
+      <button class="seat"></button><button class="seat occupied"></button><button class="seat occupied"></button><button class="seat"></button><button class="seat"></button>
+    </div>
+    <div class="row">
+      <button class="seat"></button><button class="seat"></button><button class="seat"></button><button class="seat"></button><button class="seat occupied"></button>
+    </div>
+  </div>
+  <p>You picked <span id="count">0</span> seats for $<span id="total">0</span></p>
+  <script>
+    const container = document.querySelector('.container');
+    const count = document.getElementById('count');
+    const total = document.getElementById('total');
+    const movieSelect = document.getElementById('movie');
+    let ticketPrice = +movieSelect.value;
+
+    function updateSelectedCount() {
+      const selectedSeats = document.querySelectorAll('.row .seat.selected');
+      const selectedSeatsCount = selectedSeats.length;
+      count.innerText = selectedSeatsCount;
+      total.innerText = selectedSeatsCount * ticketPrice;
+    }
+
+    movieSelect.addEventListener('change', e => {
+      ticketPrice = +e.target.value;
+      updateSelectedCount();
+    });
+
+    document.querySelectorAll('.seat').forEach(seat => seat.addEventListener('click', e => {
+      if (!e.target.classList.contains('occupied')) {
+        e.target.classList.toggle('selected');
+        updateSelectedCount();
+      }
+    }));
+  </script>
+</body>
+</html>
+

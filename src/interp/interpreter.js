@@ -35,8 +35,10 @@ const UNSUPPORTED_EXPRESSIONS = {
   PrivateIdentifier: ['Classes are not supported.', 'Use variables and functions.'],
 };
 const HINTS_FOR_GLOBALS = {
-  setTimeout: 'Use setInterval with a variable that counts the ticks.',
-  clearTimeout: 'Let a timer run and return early: if (!running) return;',
+  setTimeout: 'A timer that stops itself does the same: clearInterval(id); id = setInterval(() => { clearInterval(id); ... }, 1000); It can come up to one interval early.',
+  clearTimeout: 'Use setInterval and clearInterval.',
+  location: 'Put everything back in a function of your own, and call it from the button.', history: 'Keep the earlier states in an array of fixed size.',
+  Symbol: 'Use texts or numbers.', eval: 'Write the code out.',
   requestAnimationFrame: 'Use setInterval at 200 ms or slower.',
   alert: 'Show the message in an element with textContent.',
   confirm: 'Show two buttons instead.', prompt: 'Use buttons, checkboxes or a <select> for input.',
@@ -46,7 +48,6 @@ const HINTS_FOR_GLOBALS = {
   Infinity: 'Use a large number such as 999999.', NaN: 'Use a special number such as -1.',
   Map: 'Use arrays.', Set: 'Use an array of true/false.', JSON: 'To copy an object, write { ...object }. For an array, [...list].', Promise: 'Use setInterval for things that take time.',
   event: 'Name it as the parameter of the handler: (event) => ...',
-  isNaN: 'Numbers here are always numbers, so the check can go.', parseFloat: 'Use parseInt or Number on whole numbers.',
 };
 /** `var name` at the top level is really window.name, which turns everything into text. */
 const WINDOW_VARIABLES = new Set(['name', 'status', 'closed', 'length', 'frames', 'self', 'parent', 'opener', 'origin', 'event', 'history', 'navigator', 'screen', 'external', 'scrollX', 'scrollY', 'innerWidth', 'innerHeight', 'outerWidth', 'outerHeight', 'screenX', 'screenY', 'screenLeft', 'screenTop', 'locationbar', 'menubar', 'personalbar', 'scrollbars', 'statusbar', 'toolbar', 'defaultStatus', 'defaultstatus']);
@@ -849,8 +850,15 @@ export class Interpreter extends Machine {
   }
 
   unary(node, scope) {
-    if (node.operator === 'typeof' || node.operator === 'delete') {
-      this.fail(node, `\`${node.operator}\` is not supported.`, node.operator === 'typeof' ? 'Every variable here keeps one type, so the check can go.' : 'Give the variable an empty value instead.');
+    if (node.operator === 'delete') this.fail(node, '`delete` is not supported.', 'Give the variable or property an empty value instead.');
+    if (node.operator === 'typeof') {
+      const kind = { num: 'number', bool: 'boolean', str: 'string', text: 'string', undef: 'undefined', function: 'function', native: 'function', null: 'object', array: 'object', object: 'object', element: 'object' };
+      const isUnknown = node.argument.type === 'Identifier' && node.argument.name !== 'undefined' && !scope.find(node.argument.name) && !this.builtins.has(node.argument.name);
+      return this.perAlternative(isUnknown ? this.readName(node.argument, scope) : this.evaluate(node.argument, scope), v => {
+        if (v.k === 'stale') throw new NotAView();
+        if (!kind[v.k] || (v.k === 'native' && ['document', 'window', 'console', 'Math'].includes(v.name))) this.fail(node, `\`typeof\` of ${describe(v)} is not supported.`, 'Leave the check out.');
+        return this.string(kind[v.k]);
+      });
     }
     const value = this.evaluate(node.argument, scope);
     switch (node.operator) {
@@ -909,7 +917,14 @@ export class Interpreter extends Machine {
       case '**': {
         const x = this.toNumber(a, node.left), y = this.toNumber(b, node.right);
         if (isConst(x) && isConst(y)) return this.number(x.value ** y.value);
-        this.fail(node, '`**` is only supported between fixed numbers.', 'Multiply instead: x * x.');
+        // Whole numbers give the same as multiplying; a fraction may differ in its last digit.
+        if (this.isWhole(x) && isConst(y) && [1, 2, 3, 4].includes(y.value)) return num(Array(y.value - 1).fill(x).reduce((a, b) => op('*', a, b), x));
+        this.fail(node, 'Powers are only supported between fixed numbers, or of a whole number with a fixed power up to 4.', 'Multiply instead: x * x.');
+      }
+      case 'in': {
+        const o = this.resolve(b);
+        if (o.k !== 'object') this.fail(node, `\`in\` is only supported on an object with fixed keys, not on ${describe(o)}.`, 'For a list, use list.includes(x).');
+        return callMethod(this, { object: o, key: { k: 'name', name: 'hasOwnProperty' } }, { ...node, callee: { ...node, object: node.right }, arguments: [node.left] }, null, [a]);
       }
       default: this.fail(node, `\`${operator}\` is not supported.`, operator === '|' ? 'Use Math.trunc() to drop the fraction.' : 'Use + - * / % and comparisons.');
     }
