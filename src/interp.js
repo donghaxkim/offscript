@@ -508,7 +508,7 @@ class Analysis extends Interpreter {
     const state = [];
     for (const [id, i] of order) {
       const { cell, role, type } = this.states[id];
-      state[i] = { id: i, name: role === 'value' || (role === 'part 1' && this.representations.get(cell).templates?.length === 1) ? cell.name : `${cell.name} (${role})`, init: start[id], type };
+      state[i] = { id: i, name: role === 'value' || (role === 'part 1' && this.representations.get(cell).templates?.length === 1) ? cell.name : `${cell.name} (${role})`, init: start[id], type, at: cell.at === undefined ? null : this.page.position(cell.at) };
     }
 
     // Events. An event that changes nothing needs no source either.
@@ -550,7 +550,7 @@ class Analysis extends Interpreter {
       if (!cell.written) continue;
       const value = this.derived.get(cell) ?? this.representations.get(cell)?.current() ?? cell.loadValue;
       const { prop, el, name } = cell.slot;
-      if (prop === 'text') slots.push({ prop, el, text: copyText(value.text) });
+      if (prop === 'text') slots.push({ prop, el, text: copyText(value.text), at: this.page.position(cell.at ?? 0) });
       else if (prop === 'class') slots.push({ prop, el, name, node: copy(value.node) });
       else slots.push({ prop, el, node: copy(value.node) });
     }
