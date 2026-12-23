@@ -91,6 +91,12 @@ setInterval(() => { if (running) seconds--; if (seconds < 0) { pause = !pause; s
 };
 for (const [name, html] of Object.entries(PAGES)) test(`same look and behaviour: ${name}`, () => same(html, { clicks: 25 }));
 
+test('a finger on a disabled button does not press the button next to it', async () => {
+  const originalHtml = `<!DOCTYPE html><p id="o">0</p><button id="x">x</button><button id="b">b</button>
+<script>${COUNT}const r = () => { $('o').textContent = n; $('x').disabled = n < 90; }; $('x').onclick = () => { n += 10; r(); }; $('b').onclick = () => { n += 100; r(); }; r();</script>`;
+  await same(originalHtml, { script: ['tap', 'mouse', 'tap', 'enter', 'space'].map(method => ({ target: 2, method, element: 'x' })) });
+});
+
 test('a rule that shows every element does not show our CSS', async () => {
   const file = path.join(dir, 'block.html');
   writeFileSync(file, compile(`<!DOCTYPE html><style>*{display:block}</style><button id="b">b</button><p id="o">0</p><script>${COUNT}$('b').onclick = () => { n++; $('o').textContent = n; };</script>`).html);

@@ -402,9 +402,11 @@ class Emitter {
   }
 }
 
+// Not `pointer-events: none`: a finger that finds nothing under it presses the nearest button instead. The program ignores
+// presses of a disabled button by itself. `user-select` has no effect on a button; test/differential.js looks for it.
 // What Chromium draws for a disabled button. In the lowest layer, so the page's own colours win, as they do for real.
 const DISABLED = 'color:light-dark(rgba(16,16,16,.3),rgba(255,255,255,.3));background-color:light-dark(rgba(239,239,239,.3),rgba(19,1,1,.3));' +
-  'border-color:light-dark(rgba(118,118,118,.3),rgba(195,195,195,.3));cursor:default;pointer-events:none';
+  'border-color:light-dark(rgba(118,118,118,.3),rgba(195,195,195,.3));cursor:default;user-select:none';
 // A real form control would still react to clicks and keys by itself, so it is switched off completely.
 const DISABLED_CONTROL = 'opacity:.5;pointer-events:none;interactivity:inert';
 

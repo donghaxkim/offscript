@@ -22,7 +22,7 @@ export const STYLES = [
   'opacity', 'transform', 'font-weight', 'font-size', 'font-style',
   'text-decoration-line', 'text-transform', 'box-shadow', 'filter',
 ];
-const EXTRA = ['pointer-events', 'interactivity']; // used to judge "disabled"
+const EXTRA = ['pointer-events', 'interactivity', 'user-select']; // used to judge "disabled"
 const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE']);
 
 /** Same generator as the compiled page, injected into the original. */
@@ -236,7 +236,7 @@ function diffViews(a, b, pairs, { geometry, tolerance }) {
     if (CONTROL(p)) {
       const xOff = x.disabledAttr;
       const yOff = y.disabledAttr || y.style?.interactivity === 'inert' ||
-        (y.style?.['pointer-events'] === 'none' && (xOff || x.style?.['pointer-events'] !== 'none'));
+        ['pointer-events', 'user-select'].some(s => y.style?.[s] === 'none' && (xOff || x.style?.[s] !== 'none'));
       // A control inside something hidden has no computed style, and nobody can use it. It is compared once it shows.
       if (x.shown && xOff !== yOff) add(p, 'disabled', xOff, yOff);
       if (x.checked !== y.checked) add(p, 'checked', x.checked, y.checked);
