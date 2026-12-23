@@ -23,7 +23,7 @@ class Representation {
   save(out, role, type, node) {
     const state = this.place(role, type).value;
     out.set(state, node);
-    if (type === 'str' && this.cell.slot?.prop !== 'text') this.vm.noteTexts(state, node);
+    if (type === 'str' && (this.cell.slot?.prop !== 'text' || this.cell.isRead)) this.vm.noteTexts(state, node);
   }
   /** Which entry of `list` is current. */
   tag(list) {
@@ -48,13 +48,15 @@ export class CellRepresentation extends Representation {
       this.vm.grew = true;
     }
   }
-  get type() {
+  /** Where a number, true/false or text is kept: a role and a type. Texts have a place of their own, as it matters which they can be. */
+  home(kind) {
     const scalars = this.examples.filter(isScalar);
-    return scalars.length === 1 ? STATE_TYPE[scalars[0].k] : 'int';
+    if (scalars.length === 1) return ['value', STATE_TYPE[kind]];
+    return kind === 'str' ? ['text', 'str'] : ['value', scalars.filter(x => x.k !== 'str').length === 1 ? STATE_TYPE[kind] : 'int'];
   }
   current() {
     this.used.clear();
-    const wrap = example => (isScalar(example) ? { num, bool, str }[example.k](this.place('value', this.type)) : example);
+    const wrap = example => (isScalar(example) ? { num, bool, str }[example.k](this.place(...this.home(example.k))) : example);
     if (this.kinds.length === 1) return wrap(this.examples[0]);
     const is = this.tag(this.kinds);
     return mixed(this.examples.map((example, i) => ({ when: is(i), value: wrap(example) })));
@@ -70,10 +72,14 @@ export class CellRepresentation extends Representation {
         vm.fail(cell.at, `\`${cell.name}\` cannot remember ${describe(x.value)} made inside a handler.`, 'Make it once at the top, and change its values.');
       }
     }
+    const known = this.kinds.length;
     this.learn(value);
-    const scalars = list.filter(x => isScalar(x.value));
-    if (scalars.length) {
-      this.save(out, 'value', this.type, scalars.reduceRight((rest, x) => (rest ? vm.select(x.when, x.value.node, rest) : x.value.node), null));
+    // With another kind, texts may move to another place. Its starting value must be noted there too.
+    if (this.kinds.length > known && known) this.encode(cell.loadValue);
+    const homes = new Map();
+    for (const x of list) if (isScalar(x.value)) { const key = this.home(x.value.k).join(); homes.set(key, [...(homes.get(key) ?? []), x]); }
+    for (const [key, scalars] of homes) {
+      this.save(out, ...key.split(','), scalars.reduceRight((rest, x) => (rest ? vm.select(x.when, x.value.node, rest) : x.value.node), null));
     }
     this.saveTag(out, this.kinds, list.map(x => [x.when, this.kinds.indexOf(kindOf(x.value))]));
     return out;

@@ -38,6 +38,8 @@ export class ModelRun {
     this.controls[`c${c.id}`] = value;
     this.fire(this.model.sources.find(s => s.kind === 'change' && s.control === c.id));
   }
+  /** A click next to the buttons, which the compiled page does not notice. */
+  poke() {}
   /** What the page shows: "e3 text" -> value. */
   view() {
     const out = {}, memo = new Map(), at = { state: this.state, input: { ...this.controls, ev: 0 } };
@@ -67,7 +69,7 @@ export class RealRun {
       querySelector: s => all().find(e => e.fits(s)) ?? null,
       getElementsByClassName: s => liveList(() => all().filter(e => s.split(/\s+/).every(c => e.classList.contains(c)))),
       getElementsByTagName: s => liveList(() => all().filter(e => s === '*' || e.tag === s.toLowerCase())),
-      addEventListener: (_, f) => this.loaded.push(f),
+      addEventListener: (type, f) => { if (type === 'click') all().find(e => e.tag === 'html').addEventListener('click', f); else this.loaded.push(f); },
       createElement: tag => make(makeElement(page, tag.toLowerCase(), 1)),
       createDocumentFragment: () => make(Object.assign(makeElement(page, 'o-fragment', 1), { isFragment: true })),
       createTextNode: s => ({ text: String(s) }),
@@ -92,7 +94,8 @@ export class RealRun {
     return this.elements.get(e);
   }
   get(key) { return this.elements.get(this.page.byKey.get(key)); }
-  click(key) { const e = this.get(key); if (!e.disabled) e.dispatch('click'); }
+  click(key) { const e = this.get(key); if (!e.disabled) for (let p = e; p; p = p.parentElement) p.dispatch('click', e); }
+  poke(key) { this.click(key); }
   tick(ms) { for (const t of [...this.timers]) if ((ms === undefined || t.ms === ms) && this.timers.includes(t)) t.f(); }
   change(key, value) {
     const e = this.get(key);
@@ -178,7 +181,7 @@ function fakeElement(e, run) {
     get className() { return [...classes].join(' '); },
     set className(v) { classes.clear(); for (const c of String(v).split(/\s+/)) if (c) classes.add(c); },
     get innerText() { return shown; }, set innerText(v) { element.textContent = v; },
-    get innerHTML() { return innerHtmlOf(e); }, 
+    get innerHTML() { return shown === null ? innerHtmlOf(e) : shown; }, 
     set innerHTML(v) { if (/[<&]/.test(v)) { removeChildren(run.page, e); shown = null; element.addHtml(v, false); } else element.textContent = v; },
     get selectedIndex() { return chosen ?? Math.max(0, options(e).findIndex(o => o.attrs.some(a => a.name === 'selected'))); },
     set selectedIndex(v) { chosen = v; },
@@ -203,7 +206,7 @@ function fakeElement(e, run) {
       replace: (a, b) => { const had = classes.delete(a); if (had) classes.add(b); return had; },
     },
     addEventListener(type, f) { if (!listeners.some(l => l.type === type && l.f === f && !l.property)) listeners.push({ type, f }); },
-    dispatch(type) { for (const l of [...listeners]) if (l.type === type) l.f.call(element, { type, target: element, currentTarget: element, preventDefault() {}, stopPropagation() {} }); },
+    dispatch(type, target = element) { for (const l of [...listeners]) if (l.type === type) l.f.call(element, { type, target, currentTarget: element, preventDefault() {}, stopPropagation() {} }); },
 
 fits: selector => matches(e, parseSelector(selector, m => { throw new Error(m); }), (x, name) => run.of(x).classList.contains(name), x => run.of(x).checked),
   };

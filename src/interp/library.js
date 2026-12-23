@@ -1,6 +1,7 @@
 // What the browser gives a program: document, elements, arrays, Math, timers. Anything not listed here is an error.
 import { isConst } from '../graph.js';
 import { textOf, walk } from '../frontend.js';
+import { isPlainInteger } from './machine.js';
 import { REFLECTED, append, clear, createElement, createFragment, isBuilding, isOpen, readHtml, writeAttribute, writeClasses, writeHtml, writePlainText, writeStyleText } from './build.js';
 import { MOST_DIGITS, toFixedText } from './numbers.js';
 import { matchCondition, matches, parseSelector } from './selectors.js';
@@ -82,11 +83,11 @@ function readOne(vm, object, key, node) {
       break;
     case 'event':
       if (name === 'currentTarget' || name === 'target') {
+        if (name === 'currentTarget') return object.current.get?.() ?? object.current;
         const target = object.target.get?.() ?? object.target;
-        if (name === 'currentTarget') return target;
         // A click on something inside the button reports that inner element as the target.
         const inner = v => (v.k === 'mixed' ? v.alternatives.some(x => inner(x.value)) : v.element.hasChildElements && v.element.tag !== 'select');
-        return inner(target) ? { k: 'inner', target } : target;
+        return !object.beside && inner(target) ? { k: 'inner', target } : target;
       }
       if (name === 'type') return vm.string(object.type);
       vm.fail(node, `\`event.${name}\` is not supported.`, 'Only event.currentTarget and event.target are available.');
@@ -173,6 +174,7 @@ function keyChoices(vm, object, key) {
   const fixed = fixedText(vm, k);
   if (fixed !== null) return [[fixed, vm.one]];
   if (k.k === 'bool') return [['true', k.node], ['false', vm.not(k.node)]];
+  if (k.k === 'text' && k.text.t === 'num') return keyChoices(vm, object, num(k.text.node));
   if (k.k === 'num') {
     if (!vm.isWhole(k.node)) return null;
     const names = object.keys.filter(name => /^(0|-?[1-9]\d{0,8})$/.test(name)).map(name => [name, vm.equal(k.node, vm.graph.constant(+name))]);
@@ -396,9 +398,7 @@ function readElement(vm, e, name, key, node) {
   switch (name) {
     case 'textContent': case 'innerText': case 'innerHTML': {
       const html = name === 'innerHTML' ? readHtml(vm, e, node) : null;
-      if (html !== null) return vm.string(html);
-      vm.fail(node, `Reading \`${name}\` back from the page is not supported.`, 'Keep the value in a variable and read that.');
-      break;
+      return html !== null ? vm.string(html) : readShownText(vm, e, name, node);
     }
     case 'parentElement': return element(e.parent);
     case 'parentNode': return e.parent ? element(e.parent) : vm.fail(node, 'This is the whole document.', 'Use parentElement.');
@@ -449,6 +449,54 @@ function relatives(vm, e, node) {
 }
 const optionValue = o => o.attrs.get('value') ?? textOf(o.node).replace(/[ \t\n\f\r]+/g, ' ').replace(/^ | $/g, '');
 
+// ---- reading text back from the page
+
+/**
+ * A text that a handler reads is remembered as a value, like a variable: a whole number, or one of a few texts.
+ * Other page texts never need that, which saves a lot.
+ */
+function readShownText(vm, e, name, node) {
+  const say = message => vm.fail(node, message, 'Keep the value in a variable, show it where it changes, and read the variable.');
+  if (e.hasChildElements || !e.isHtml || NO_TEXT.has(e.tag)) say(`Reading \`${name}\` of an element with elements inside is not supported.`);
+  // innerText is what the person sees, which CSS can change.
+  if (name === 'innerText' && /text-transform|visibility|::first-letter|content-visibility/i.test(vm.page.styles.map(s => s.css).join())) say('Reading `innerText` is not supported when the CSS changes how text looks.');
+  let cell = vm.slots.get(`${e.key} text`), value;
+  if (vm.loading && !(cell && !cell.value.text)) {
+    const now = cell ? vm.asString(cell.value) : vm.string(textOf(e.node));
+    if (now.k !== 'str') say(`Reading \`${name}\` back is not supported here.`);
+    value = now;
+  } else {
+    cell ??= textSlot(vm, e, node);
+    if (!cell.isRead) {
+      cell.isRead = true;
+      cell.loadValue = readable(vm, cell.loadValue, e, node);
+      cell.value = cell.loadValue;                  // only for the rest of this round, which does not count
+      vm.grew = true;
+    }
+    value = vm.perAlternative(vm.read(cell), x => (x.k === 'num' ? text({ t: 'num', node: x.node }) : x));
+  }
+  const special = name === 'innerHTML' ? /[<>&\u00a0]/ : name === 'innerText' ? /^\s|\s$|[^\S ]|  / : null;
+  if (value.k === 'stale') return value;
+  if (special && !isPlain(vm, vm.toText(value, node), special)) say(`Reading \`${name}\` back is not supported for this text.`);
+  return value;
+}
+/** Page text as a number or a text that can be stored. */
+function readable(vm, value, e, node) {
+  const visit = t => {
+    switch (t.t) {
+      case 'lit': return isPlainInteger(t.s) ? vm.number(+t.s) : vm.string(t.s);
+      case 'num': return num(t.node);
+      case 'str': return str(t.node);
+      case 'sel': return vm.merge(t.cond, visit(t.a), visit(t.b));
+      default: {
+        const s = vm.asString(text(t));
+        return s.k === 'text' ? vm.fail(node, `The program reads the text of ${e.id ? `#${e.id}` : `this <${e.tag}>`} back, but here it becomes a text with a changing number in it.`, 'Keep the value in a variable, and read that instead of the page.') : s;
+      }
+    }
+  };
+  return value.k === 'text' ? visit(value.text) : value;
+}
+
 /** Is this text the same when the browser reads it as HTML, or puts line breaks in? */
 function isPlain(vm, t, special) {
   switch (t.t) {
@@ -492,7 +540,8 @@ function writeElement(vm, e, name, value, target, node) {
     const t = vm.toText(shown, node.right ?? node);
     if (name === 'innerHTML' && !isPlain(vm, t, /[<&\r\n\0]/)) vm.fail(target, 'Setting `innerHTML` is only supported for text without tags and without &.', `${CANNOT_WRITE.innerHTML} For text, use textContent.`);
     if (name === 'innerText' && !isPlain(vm, t, /[\r\n]/)) vm.fail(target, 'Setting `innerText` to text with line breaks is not supported.', 'Use textContent, and CSS white-space: pre-line for the line breaks.');
-    writeSlot(vm, textSlot(vm, e, target), text(t), node);
+    const cell = textSlot(vm, e, target);
+    writeSlot(vm, cell, cell.isRead ? readable(vm, text(t), e, target) : text(t), node);
     return;
   }
   if (name === 'hidden' || name === 'disabled') {
@@ -621,9 +670,37 @@ const listenersOf = (vm, e, event) => {
   if (!vm.listeners.has(e)) vm.listeners.set(e, { click: [], change: [] });
   return vm.listeners.get(e)[event];
 };
+/**
+ * A click listener on an element with buttons inside, such as a board: every button in it gets the listener too.
+ * A click beside the buttons must do nothing, which is checked by running the listener for those elements as well.
+ */
+const isAround = (vm, e) => e.isHtml && !['button', 'a', 'label', 'summary', 'select', 'input'].includes(e.tag) && vm.page.elements.some(b => b.tag === 'button' && within(b, e));
+function addDelegate(vm, e, f, isProperty, node) {
+  const list = vm.delegates, old = isProperty ? list.findIndex(d => d.element === e && d.isProperty) : list.findIndex(d => d.element === e && d.value === f && !d.isProperty);
+  if (f.k === 'null' && isProperty) { if (old >= 0) list.splice(old, 1); return; }
+  if (f.k !== 'function') vm.fail(node, `This needs a function, but gets ${describe(f)}.`, 'Write () => name() or just the function name, without ().');
+  if (old < 0) list.push({ element: e, value: f, isProperty, node, type: 'click' }); else if (isProperty) list[old] = { ...list[old], value: f, node };
+}
+/** After the load: gives the buttons these listeners. The click goes from the button outwards. */
+export function spreadDelegates(vm) {
+  const depth = e => { let n = 0; for (let p = e; p; p = p.parent) n++; return n; };
+  for (const d of [...vm.delegates].sort((a, b) => depth(b.element) - depth(a.element))) {
+    for (const b of vm.page.elements) if (b.tag === 'button' && within(b, d.element)) {
+      checkEvent(vm, b, 'click', d.node);
+      listenersOf(vm, b, 'click').push({ value: d.value, node: d.node, type: 'click', around: d.element });
+    }
+  }
+}
+/** Every place in such an element where a click does not hit a button. */
+export function besideButtons(vm) {
+  const inButton = e => { for (let p = e; p; p = p.parent) if (p.tag === 'button') return true; return false; };
+  return vm.delegates.flatMap(d => vm.page.elements.filter(e => (e === d.element || within(e, d.element)) && !inButton(e) && !['script', 'style', 'template'].includes(e.tag)).map(e => ({ ...d, target: e })));
+}
+
 /** element.onclick = f. There is one such place per element, and an onclick="" attribute uses it too. */
 export function setListener(vm, e, event, value, node) {
   atLoad(vm, node);
+  if (event === 'click' && isAround(vm, e)) { addDelegate(vm, e, vm.resolve(value), true, node); return; }
   checkEvent(vm, e, event, node);
   const type = event;
   if (event === 'input') event = 'change';
@@ -646,6 +723,7 @@ function addListener(vm, e, args, node) {
   atLoad(vm, node);
   if (args.length > 2) checkOptions(vm, args[2], node.arguments[2]);
   let event = eventName(vm, args, node);
+  if (event === 'click' && isAround(vm, e)) { addDelegate(vm, e, vm.resolve(args[1] ?? UNDEFINED), false, node); return; }
   checkEvent(vm, e, event, node);
   const f = vm.resolve(args[1] ?? UNDEFINED), type = event;
   // A checkbox, radio button or list reports `input` right before `change`.
@@ -802,6 +880,7 @@ export function callMethod(vm, { object, key }, node, scope, args) {
       case 'num': case 'bool': return numberMethod(vm, o, name, args, node);
       case 'str': case 'text': return stringMethod(vm, o, name, args, node);
       case 'event':
+        if (/^stop/.test(name) && o.travels) vm.fail(node, `\`event.${name}()\` is not supported here, because an element around this button listens too.`, 'Use one listener, and decide in it what to do.');
         // Nothing happens by itself after these events, and nobody else listens.
         if (['preventDefault', 'stopPropagation', 'stopImmediatePropagation'].includes(name) && (name !== 'stopImmediatePropagation' || !o.shared)) return UNDEFINED;
         vm.fail(node, `\`event.${name}()\` is not supported.`, 'Remove it.'); break;
@@ -953,6 +1032,7 @@ function nativeMethod(vm, object, name, args, node, scope) {
       if (name === 'addEventListener') {
         const event = eventName(vm, args, node);
         if (event === 'load' || (event === 'DOMContentLoaded')) { atLoad(vm, node); vm.whenLoaded.push(vm.resolve(args[1] ?? UNDEFINED)); return UNDEFINED; }
+        if (event === 'click' && object === 'document') { addListener(vm, vm.page.elements.find(e => e.tag === 'html'), args, node); return UNDEFINED; }
         vm.fail(node, `Listening for \`${event}\` on the whole page is not supported.`, 'Use buttons: each one can have its own click handler.');
       }
       if (object === 'window') return vm.call(readNative(vm, { name: 'window' }, name, node), args, node);

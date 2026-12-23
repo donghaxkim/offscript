@@ -11,7 +11,7 @@ import { isInPage, walk } from './frontend.js';
 import { isShadowedInAttribute } from './interp/attr-names.js';
 import { Columns, groupListeners, runCode, runListeners } from './interp/events.js';
 import { CannotShare, Interpreter, NotAView, SEED_STATE } from './interp/interpreter.js';
-import { RANDOM, control, isInForm, setListener } from './interp/library.js';
+import { RANDOM, besideButtons, control, isInForm, setListener, spreadDelegates } from './interp/library.js';
 import { STRONG, cssName } from './interp/styles.js';
 import { checkHolders, checkKept, guessHolds, guessHoldsAtLoad, isHeldAtLoad, isHeldNow, nextGuess, startValue, takeAsFacts } from './interp/timers.js';
 import { CellRepresentation, OLD_TEXT, TextRepresentation } from './interp/representation.js';
@@ -106,6 +106,7 @@ class Analysis extends Interpreter {
     this.persistent = new Set(this.loadCells);
     this.unkept.clear();
     this.checkResetButtons();
+    spreadDelegates(this);
     this.groups = groupListeners(this);
   }
 
@@ -246,8 +247,31 @@ class Analysis extends Interpreter {
         problem ??= { error, group };
       }
     }
+    if (!problem && !this.grew) problem = this.lookBesideButtons();
     this.freshViews = this.findFreshViews();
     return problem;
+  }
+
+  /** A click listener on a board also hears clicks next to its buttons. The compiled page does not, so those must do nothing. */
+  lookBesideButtons() {
+    for (const { element, target, value, node, type } of besideButtons(this)) {
+      const at = e => ({ k: 'element', element: e });
+      try {
+        const changes = this.rehearse(() => {
+          takeAsFacts(this);
+          this.call(value, [{ k: 'event', target: at(target), current: at(element), type, beside: true }], node, at(element));
+          this.unkept.clear();
+        });
+        for (const [cell, v] of changes) if (!cell.flag && cell.value !== v && !(v.node && cell.value.k === v.k && cell.value.node === v.node)) {
+          this.fail(node, `A click in <${element.tag}> next to its buttons would do something too, and without JavaScript only buttons can be clicked.`, "Start the handler with: const button = event.target.closest('button'); if (!button) return;");
+        }
+      } catch (error) {
+        this.calls = [];
+        if (!(error instanceof CompileError)) throw error;
+        return { error };
+      }
+    }
+    return null;
   }
 
   runGroup(group) {
@@ -411,7 +435,7 @@ class Analysis extends Interpreter {
     // A control changes by itself. That only works when every change also runs a handler, which may run the view.
     const controls = [...reads].filter(c => c.isControl);
     if (controls.some(c => this.connected(c).some(e => !this.listeners.get(e)?.change.length))) return null;
-    const values = [...changes].filter(([, value]) => ['text', 'bool', 'str'].includes(value.k));
+    const values = [...changes].filter(([, value]) => ['text', 'bool', 'str', 'num'].includes(value.k));
     return { values, controls, reads: [...reads].filter(c => c.loadValue !== undefined) };
   }
 
@@ -451,7 +475,8 @@ class Analysis extends Interpreter {
     if (!isRandom) {
       const state = this.startingState();
       const input = Object.fromEntries(this.controls.map(c => [`c${c.id}`, c.init]));
-      const show = v => (v.k === 'text' ? readText(v.text, state, this.strings, input) : evaluate(v.node, { state, input }));
+      const show = v => (v.k === 'text' ? readText(v.text, state, this.strings, input) : `${v.k} ${evaluate(v.node, { state, input })}`);
+      if (cell.loadValue.k === 'mixed') return false;
       return show(cell.loadValue) === show(value);
     }
     // With a random start there are many first pages, so prove it from the order of things during the load.
@@ -599,7 +624,7 @@ class Analysis extends Interpreter {
       if (!cell.written || !isInPage(page, cell.slot.element)) continue;
       const value = this.derived.get(cell) ?? this.representations.get(cell)?.current() ?? cell.loadValue;
       const { prop, el, name } = cell.slot;
-      if (prop === 'text') slots.push({ prop, el, text: copyText(value.text), at: this.page.position(cell.at ?? 0) });
+      if (prop === 'text') slots.push({ prop, el, text: copyText(this.toText(value, cell.at)), at: this.page.position(cell.at ?? 0) });
       else if (prop === 'style') slots.push(...this.styleClasses(cell).map(([className, id]) => ({ prop: 'class', el, name: className, node: copy(this.equal(value.node, this.graph.constant(id))) })));
       else if (prop === 'class') slots.push({ prop, el, name, node: copy(value.node) });
       else slots.push({ prop, el, node: copy(value.node) });
@@ -715,7 +740,8 @@ function renumber({ state, next, slots }, leader, seed) {
   };
 }
 
-const isText = cell => cell.slot?.prop === 'text';
+/** Page text that no handler reads back. */
+const isText = cell => cell.slot?.prop === 'text' && !cell.isRead;
 
 /** Every graph node directly inside a value. */
 function nodesOf(value) {

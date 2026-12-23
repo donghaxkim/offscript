@@ -295,6 +295,12 @@ class Writer {
           () => `${e}.style.color = ${v}'red' : ${e}.style.display === 'none' ? 'blue' : '');`,
           () => `${e}.nextElementSibling.classList.toggle('done');`,
           () => `count1 = document.querySelectorAll('p.done').length;`,
+          () => `$('echo').textContent = ${this.pick([() => this.small(this.num(1)), () => this.str(1)])()};`,
+          () => `$('echo').textContent = ${this.pick([() => this.small(this.num(1)), () => this.str(1)])()};`,
+          () => `if ($('echo').textContent === ${this.text(this.pick(['3', '0', ...WORDS]))}) ${e}.classList.toggle('done');`,
+          () => `count1 = $('echo').innerHTML === ${this.str(1)} ? 1 : $('echo').textContent ? 2 : 3;`,
+          () => `$('tally').textContent = (parseInt($('tally').textContent) + ${this.num(1)}) % 50;`,
+          () => `count1 = +$('tally').textContent;`,
           () => `document.querySelectorAll('.big').forEach((x, i) => { x.classList.remove('big'); x.textContent = i; });`,
         ));
         return false;
@@ -377,6 +383,7 @@ export function randomProgram(seed) {
   const hasControls = w.chance(0.3), usesRandom = w.chance(0.3), shuffles = usesRandom && w.chance(0.5);
   const html = ['<!DOCTYPE html>', '<body>'];
   for (let i = 0; i < outputs; i++) html.push(`<p id="out${i}">${w.pick(['', '-', '0', 'start'])}</p>`);
+  html.push('<p id="echo">red</p><p id="tally">0</p>');
   if (hasControls) html.push('<input type="checkbox" id="check"><select id="menu"><option value="1">one</option><option value="5">five</option><option>9</option></select>');
 
   w.line(w.chance(0.5) ? 'const $ = id => document.getElementById(id);' : 'function $(id) { return document.getElementById(id); }');
@@ -503,6 +510,10 @@ export function randomProgram(seed) {
   if (hasControls) {
     w.block(`$('menu').addEventListener('change', () => {`, body, '});');
     if (w.chance(0.5)) w.block(`$('check').onchange = () => {`, body, '};');
+  }
+  if (w.chance(0.25)) {
+    const [where, test] = w.pick([['document.body', "if (!e.target.closest('button')) return;"], ['document', "if (e.target.tagName !== 'BUTTON') return;"], ['document.body', "const b = e.target.closest('.cell, #b0'); if (!b) return;"]]);
+    w.block(`${where}.addEventListener('click', e => {`, () => { w.line(test); body(); }, '});');
   }
   const timer = w.chance(0.3);
   if (timer && w.chance(0.4)) w.block('setInterval(() => {', body, '}, 500);');

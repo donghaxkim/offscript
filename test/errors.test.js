@@ -7,7 +7,7 @@ import { interpret } from '../src/interp.js';
 const HEAD = `<!DOCTYPE html>
 <body class="app">
 <p id="out"></p><div id="box"><span>x</span></div><input id="text"><input type="checkbox" id="check">
-<button id="a">a</button><button id="c">c</button><button id="b"><b>inner</b></button><select id="many" multiple><option>1</option></select><button class="cell">1</button><button class="cell">2</button>
+<button id="a">a</button><button id="c">c</button><div id="outer"><button id="b"><b>inner</b></button></div><select id="many" multiple><option>1</option></select><button class="cell">1</button><button class="cell">2</button>
 <script>
 const $ = id => document.getElementById(id);
 let n = 0, s = 'a', list = [1, 2, 3];
@@ -110,7 +110,10 @@ const IN_A_HANDLER = {
   'a list that changes, by index': ["$('out').classList.toggle('x'); document.querySelectorAll('.x')[0].hidden = true;", "document.querySelectorAll('.x')[0]", /changes while the page runs/, /forEach or length/],
   'a live list that changes': ["$('out').classList.toggle('x');", "document.getElementsByClassName('x')", /class `x` changes/, /never changes/, "const marked = document.getElementsByClassName('x');"],
   // the page
-  'reading text back': ["n = Number($('out').textContent);", "$('out').textContent", /Reading `textContent`/, /variable/],
+  'reading back a text with a number in it': ["if ($('out').textContent === 'a') n = 1; $('out').textContent = 'n is ' + n;", "$('out').textContent = 'n is", /reads the text of #out back/, /variable/],
+  'reading the text of an element with elements inside': ["if ($('box').textContent === 'x') n = 1;", "$('box').textContent", /elements inside/, /variable/],
+  'a click next to the buttons that does something': ['n = 1;', "$('outer').onclick", /next to its buttons/, /closest\('button'\)/, "$('outer').onclick = () => { n++; };"],
+  'stopping a click that an outer element waits for': ['n = 1;', 'e.stopPropagation()', /around this button listens too/, /one listener/, "$('b').onclick = e => { e.stopPropagation(); }; $('outer').onclick = e => { if (e.target.closest('button')) n++; };"],
   'innerHTML': ["$('out').innerHTML = '<b>';", "$('out').innerHTML", /innerHTML/, /\.hidden/],
   'innerText with a line break': ["$('out').innerText = 'x\\ny';", "$('out').innerText", /line breaks/, /pre-line/],
   'reading className': ["if ($('out').className === 'x') n = 1;", "$('out').className", /className/, /classList\.contains/],

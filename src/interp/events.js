@@ -93,7 +93,7 @@ export function groupListeners(vm) {
     return `function ${ids.get(value.node)}`;
   };
   const add = (kind, member) => {
-    const key = `${kind}|${member.listeners.map(l => `${l.type ?? ''} ${keyOf(l)}`).join('|')}`;
+    const key = `${kind}|${member.listeners.map(l => `${l.type ?? ''} ${l.around?.key ?? ''} ${keyOf(l)}`).join('|')}`;
     if (!groups.has(key)) groups.set(key, { kind, key, members: [] });
     groups.get(key).members.push(member);
   };
@@ -112,8 +112,10 @@ export function runListeners(vm, group, columns) {
   const target = members[0].element
     ? { k: 'lazy', get: () => columns.pick(members.map(m => ({ k: 'element', element: m.element }))) } : UNDEFINED;
   for (let i = 0; i < members[0].listeners.length; i++) {
-    const same = members.map(m => m.listeners[i]);
-    const event = { k: 'event', target, type: same[0].type ?? kind, shared: members[0].listeners.length > 1 };
+    const same = members.map(m => m.listeners[i]), { around } = same[0];
+    // The listener of an element around the button: `this` and event.currentTarget are that element.
+    const current = around ? { k: 'element', element: around } : target;
+    const event = { k: 'event', target, current, travels: members[0].listeners.some(l => l.around && l.around !== around), type: same[0].type ?? kind, shared: members[0].listeners.length > 1 };
     if (same[0].value.k === 'attribute') runAttribute(vm, same, target, event, columns);
     else {
       const functions = same.map(x => x.value), f = functions[0];
@@ -121,7 +123,7 @@ export function runListeners(vm, group, columns) {
         ...f, id: vm.nextId++, permanent: false, scope: shareScopes(functions.map(x => x.scope), columns, vm),
         thisValue: f.thisValue && columns.pick(functions.map(x => x.thisValue.get?.() ?? x.thisValue)),
       };
-      vm.call(all, kind === 'timer' ? [] : [event], same[0].node, target);
+      vm.call(all, kind === 'timer' ? [] : [event], same[0].node, current);
     }
   }
 }

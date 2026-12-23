@@ -14,6 +14,7 @@ function check(seed) {
   const next = randomNumbers(seed + 1e6);
   const choose = events => {
     if (timer) events.push(['tick'], ['tick']);
+    events.push(['poke', 'e2']);                   // a click next to the buttons
     return Array.from({ length: EVENTS }, () => events[Math.floor(next() * events.length)]);
   };
   const where = `Repeat with SEED=${seed}\n${html.split('\n').map((l, i) => `${i + 1}  ${l}`).join('\n')}`;

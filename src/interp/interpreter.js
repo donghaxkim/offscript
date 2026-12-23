@@ -2,7 +2,7 @@
 // What the browser provides (document, arrays, Math) is in library.js.
 import { CompileError } from '../errors.js';
 import { isConst } from '../graph.js';
-import { Machine } from './machine.js';
+import { Machine, isPlainInteger } from './machine.js';
 import { Cell, Scope, UNDEFINED, NULL, UNSET, num, bool, str, text, mixed, kindOf, isContainer, isScalar, describe } from './values.js';
 import { shortestText } from './numbers.js';
 import { keepTimer } from './timers.js';
@@ -71,6 +71,7 @@ export class Interpreter extends Machine {
     this.valuesOfState = new Map();// text state id -> Set of text ids, or null when there are too many
     this.slots = new Map();        // what the program writes to the page: "e3 text" -> cell
     this.listeners = new Map();    // element key -> { click: [...], change: [...] }
+    this.delegates = [];           // click listeners on an element around buttons
     this.timers = [];
     this.unkept = new Set();       // timers whose number is not in a variable yet
     this.persistent = new Set();   // the cells that are still there when a later event comes
@@ -875,6 +876,7 @@ export class Interpreter extends Machine {
     const v = this.asString(value);
     if (v.k === 'null') return this.number(0);
     if (v.k === 'mixed') return v.alternatives.reduce((rest, x) => this.merge(x.when, this.parseNumber(x.value, node, convert), rest), UNSET);
+    if (v.k === 'text' && v.text.t === 'num') return num(v.text.node);          // a number that was shown, and read back
     if (v.k !== 'str') return num(this.toNumber(v, node));
     const result = this.mapChoices(v.node, id => {
       const n = convert(this.strings[id]);
@@ -979,6 +981,12 @@ export class Interpreter extends Machine {
       if (isScalar(x) && isScalar(y)) {
         this.fail(node, `This compares ${describe(x)} with ${describe(y)} using ==.`, 'Use === and make both sides the same type.');
       }
+    }
+    const shownNumber = v => (v.k === 'text' && v.text.t === 'num' ? v.text.node : null);
+    if (shownNumber(x) && shownNumber(y)) return this.equal(shownNumber(x), shownNumber(y));
+    for (const [a1, b1] of [[x, y], [y, x]]) {
+      const ids = shownNumber(a1) && b1.k === 'str' && this.choices(b1.node);
+      if (ids) return [...ids].reduce((sum, id) => (isPlainInteger(this.strings[id]) ? this.or(sum, this.and(this.equal(b1.node, this.graph.constant(id)), this.equal(shownNumber(a1), this.graph.constant(+this.strings[id])))) : sum), this.zero);
     }
     const strings = v => v.k === 'str' || v.k === 'text';
     if (strings(x) && strings(y)) this.fail(node, 'Text built from changing numbers cannot be compared.', 'Compare the numbers themselves.');

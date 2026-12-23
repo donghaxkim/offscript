@@ -149,6 +149,7 @@ Simple selectors are: a tag, `#id`, `.class`, `[name=value]`, `:checked`, `:firs
 |---|---|
 | A click on a `<button>` | `tabs[0].addEventListener('click', () => { n++; $('note').textContent = n; });` |
 | The same, shorter | `tabs[0].onclick = () => { n = 0; $('note').textContent = n; };` |
+| One listener for all the buttons inside an element | `document.body.addEventListener('click', event => { if (!event.target.matches('.tab')) return; n++; $('note').textContent = event.target.dataset.size; });` |
 | Which button was it? | `const pick = event => { n = Number(event.currentTarget.dataset.size); $('note').textContent = n; }; tabs.forEach(tab => tab.addEventListener('click', pick));` |
 | A checkbox | `$('check').onchange = () => { $('note').hidden = !$('check').checked; };` |
 | Radio buttons | `$('big').addEventListener('change', () => { n = 8; }); $('small').addEventListener('change', () => { n = 2; });` |
@@ -166,6 +167,7 @@ A timer can also start in a handler, and there can be two timers. Both give a wa
 | What | Works |
 |---|---|
 | Text | `$('out').textContent = 'Score: ' + n;` |
+| Reading a text back, when it is a whole number or one of a few texts | `$('note').textContent = Number($('note').textContent) + 1; if ($('out').textContent === 'Hello') $('out').textContent = 'Bye';` |
 | Showing and hiding | `$('card').hidden = n > 5;` |
 | Switching a button off | `$('other').disabled = n === 9;` |
 | Classes | `$('card').classList.toggle('big', n > 5); $('out').classList.add('seen'); $('out').classList.remove('new');` |
@@ -235,7 +237,7 @@ In the last column, code that ends in `;` is tested too.
 | Other attributes | `$('note').setAttribute('title', 'x');` | `hidden`, `disabled` or a class. |
 | Classes on `<body>` or `<html>` | `document.body.classList.toggle('dark');` | Put one `<div>` around everything: `$('card').classList.toggle('dark');` |
 | Text of an element that has elements in it | `$('card').textContent = 'New';` | Give the text its own `<span>`: `$('note').textContent = 'New';` |
-| Reading text back from the page | `n = Number($('out').textContent);` | Read the variable that you showed there. |
+| Reading back a text with a changing number in it | `$('out').textContent = 'level ' + n; if ($('out').textContent === 'level 3') n = 0;` | Look at the variable: `$('out').textContent = 'level ' + n; if (n === 3) n = 0;` |
 | Setting a checkbox or dropdown, also from a Reset button | `$('check').checked = true;` | Nothing: only the person can change it. If the program must change it too, use a button and a variable instead: `n = n ? 0 : 1; $('other').textContent = n ? 'Sound: on' : 'Sound: off';` |
 | Switching off anything but a button | `$('check').disabled = true;` | Hide it: `$('check').hidden = true;` |
 | The page title | `document.title = 'Done';` | Show it in the page: `$('out').textContent = 'Done';` |
@@ -251,7 +253,7 @@ In the last column, code that ends in `;` is tested too.
 | Mouse position, dragging, hovering | `$('go').onmousemove = () => { n++; };` | Buttons. For hovering, use `:hover` in CSS. |
 | Clicks on something that is not a button | `$('card').onclick = () => { n++; };` | Make it a `<button>`, and style it as you like. |
 | `click` on a checkbox or dropdown | `$('check').onclick = () => { n++; };` | `$('check').onchange = () => { n++; };` |
-| Listeners for the whole page | `document.addEventListener('click', () => { n++; });` | A listener on each button: `tabs.forEach(tab => { tab.onclick = () => { n++; }; });` |
+| A click next to the buttons | `document.addEventListener('click', () => { n++; });` | Only look at buttons: `document.addEventListener('click', event => { if (event.target.closest('button')) n++; });` |
 | `removeEventListener` | `$('go').removeEventListener('click', $);` | A variable that says whether the click counts: `let open = true; tabs[0].onclick = () => { if (!open) return; open = false; n++; };` |
 | A form that is sent | `document.querySelector('p').onsubmit = () => { n++; };` | `<button type="button">` with a click handler. |
 
