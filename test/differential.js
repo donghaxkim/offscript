@@ -458,7 +458,9 @@ export async function runDifferential(o) {
       if (!pair) continue;
       if (event.method === 'select' && event.option === undefined) {
         const count = await A.page.locator('select').nth(event.selectNth).locator('option').count();
-        event.option = Math.floor(event.roll * count);
+        // Never the one that is chosen already: Playwright would report a change to the original, but no person can make one.
+        if (count < 2) continue;
+        event.option = (current[event.target].selected + 1 + Math.floor(event.roll * (count - 1))) % count;
       }
       done.push(event);
       events.push(describe(event));

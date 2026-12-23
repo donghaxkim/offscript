@@ -140,3 +140,11 @@ test('trying a disabled button with the keyboard scrolls both pages alike', asyn
   const r = await run({ originalHtml, compiledHtml: compile(originalHtml).html, script: [{ target: 5, method: 'space', element: 'c' }, { target: 1, method: 'mouse', element: 'b' }], pixels: false });
   assert.ok(r.ok, formatReport(r));
 });
+
+test('a list is always set to another option', async () => {
+  const originalHtml = `<!DOCTYPE html><select id="s"><option>a</option><option>b</option></select><p id="o"></p><script>let n = 0;
+    function draw() { document.getElementById('o').textContent = n; } document.getElementById('s').onchange = () => { n++; draw(); }; draw();</script>`;
+  const r = await run({ originalHtml, compiledHtml: compile(originalHtml).html, clicks: 12 });
+  assert.ok(r.ok, formatReport(r));
+  assert.deepEqual(r.script.map(e => e.option), Array.from({ length: 12 }, (_, i) => (i + 1) % 2));
+});
