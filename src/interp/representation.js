@@ -25,8 +25,7 @@ class Representation {
   /** Which entry of `list` is current. */
   tag(list) {
     const node = this.place('kind', list.length === 2 ? 'bool' : 'int');
-    this.vm.rangeOfState.set(node.value, [0, list.length - 1]);
-    return i => (list.length === 2 ? (i ? node : this.vm.not(node)) : this.vm.equal(node, this.vm.graph.constant(i)));
+        return i => (list.length === 2 ? (i ? node : this.vm.not(node)) : this.vm.equal(node, this.vm.graph.constant(i)));
   }
   saveTag(out, list, choices) {
     if (list.length < 2) return;

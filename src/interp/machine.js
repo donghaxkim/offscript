@@ -23,7 +23,9 @@ export class Machine {
     this.branches = [];            // unknown branches we are inside, outermost first
     this.known = new Map();        // condition id -> 0/1, true on this path
     this.bounds = new Map();       // number id -> [min, max], true on this path
+    this.clauses = [];             // known conditions such as "not (a and b)" that may still tell us more
     this.rangeOfState = new Map(); // state id -> [min, max]
+    this.fixedRanges = new Map();  // the same, for the few states whose limits are known beforehand
     this.rangeOfInput = new Map(); // input name -> [min, max]
     this.booleans = new Set();     // ids of state and input nodes that are always 0/1
     this.whole = new Map();
@@ -78,6 +80,14 @@ export class Machine {
     if (isConst(b) && a.op === 'sel' && (isConst(a.args[1]) || isConst(a.args[2]))) {
       return this.select(a.args[0], this.equal(a.args[1], b), this.equal(a.args[2], b));
     }
+    // i === (c ? -1 : first), where i is never -1, is "not c, and i === first".
+    for (const [x, y] of [[a, b], [b, a]]) {
+      if (y.op !== 'sel') continue;
+      const [c, p, q] = y.args, arm = isConst(p) ? p : isConst(q) ? q : null;
+      if (!arm) continue;
+      const [low, high] = this.range(x);
+      if (arm.value < low || arm.value > high) return this.select(c, arm === p ? this.zero : this.equal(x, p), arm === p ? this.equal(x, q) : this.zero);
+    }
     return this.graph.op('eq', a, b);
   }
 
@@ -110,7 +120,7 @@ export class Machine {
       const m = this.graph.nodes[this.simple.length];
       let r = INFINITE;
       if (isConst(m)) r = [m.value, m.value];
-      else if (m.op === 'state') r = this.booleans.has(m.id) ? [0, 1] : INFINITE;
+      else if (m.op === 'state') r = this.booleans.has(m.id) ? [0, 1] : this.fixedRanges.get(m.value) ?? INFINITE;
       else if (m.op !== 'input') r = this.#combine(m, m.args.map(a => this.simple[a.id]));
       this.simple.push(r);
     }
@@ -202,6 +212,8 @@ export class Machine {
         if (c === this.zero && truth) { this.#assume(a, 1, undo); this.#assume(b, 1, undo); }
         if (b === this.one && !truth) { this.#assume(a, 0, undo); this.#assume(c, 0, undo); }
         if (c === this.one && !truth) { this.#assume(a, 1, undo); this.#assume(b, 0, undo); }
+        this.clauses.push(n);
+        undo.push([null]);
         break;
       case 'lt': case 'le': {
         const ra = this.#range(a, 2), rb = this.#range(b, 2);
@@ -223,9 +235,25 @@ export class Machine {
       }
     }
   }
+  /** If "a and b" is known to be false and a turns out true, then b is false. */
+  #conclude(undo) {
+    for (let again = true, rounds = 0; again && rounds < 4; rounds++) {
+      again = false;
+      for (const n of this.clauses.slice(-60)) {
+        const truth = this.known.get(n.id), [c, a, b] = n.args;
+        const known = x => (isConst(x) ? x.value : this.known.get(x.id));
+        const learn = (x, value) => { if (known(x) === undefined) { this.#assume(x, value, undo); again = true; } };
+        const which = known(c);
+        if (which !== undefined) learn(which ? a : b, truth);
+        else if (known(a) === 1 - truth) { learn(c, 0); learn(b, truth); }
+        else if (known(b) === 1 - truth) { learn(c, 1); learn(a, truth); }
+      }
+    }
+  }
   #forget(undo) {
     while (undo.length) {
       const [map, id, old] = undo.pop();
+      if (!map) { this.clauses.pop(); continue; }
       if (old === undefined) map.delete(id); else map.set(id, old);
     }
   }
@@ -234,6 +262,7 @@ export class Machine {
   decideUnder(conditions, n) {
     const undo = [];
     for (const [condition, truth] of conditions) { this.budget = 400; this.#assume(condition, truth, undo); }
+    this.#conclude(undo);
     const answer = conditions.some(([c, truth]) => isConst(c) && Boolean(c.value) !== Boolean(truth)) ? 'never' : this.decide(n);
     this.#forget(undo);
     return answer;
@@ -247,6 +276,7 @@ export class Machine {
     this.branches.push(branch);
     this.budget = 400;
     this.#assume(condition, 1, branch.undo);
+    this.#conclude(branch.undo);
   }
   /** Ends a branch, puts the store back, and returns what the branch changed. */
   #roll() {

@@ -32,7 +32,7 @@ class Analysis extends Interpreter {
     this.representations = new Map();    // cell -> how it is remembered
     this.derived = new Map();            // page cell -> its value as a formula of the state
     this.newState({ name: 'random seed' }, 'value', 'int');
-    this.rangeOfState.set(SEED_STATE, [0, RANDOM.modulo - 1]);
+    this.fixedRanges.set(SEED_STATE, [0, RANDOM.modulo - 1]);
   }
 
   // ---------------------------------------------------------------- 1. loading
@@ -87,6 +87,7 @@ class Analysis extends Interpreter {
     this.loadChecks = this.checks;
     for (const cell of [...this.loadCells, ...this.slots.values()]) {
       cell.loadValue = cell.value;
+      cell.loadedAt = cell.lastWrite;
       if (this.seed) cell.seeded = !isFixed(cell.value);
     }
     if (this.seed) {
@@ -210,7 +211,10 @@ class Analysis extends Interpreter {
         const d = this.decide(off.node);
         if (d === undefined) { this.enter(this.not(off.node)); runListeners(this, group, columns); this.leave(); }
         else if (d === 0) runListeners(this, group, columns);
-      } else runListeners(this, group, columns);
+      } else {
+        if (group.kind === 'change') this.controlsChanged(group.members.map(m => m.element));
+        runListeners(this, group, columns);
+      }
       this.settleArrays([...log.keys()]);
       for (const cell of [...log.keys()]) {
         if (cell.freshness) { if (this.decide(cell.value.node) !== 1) stale.add(cell); continue; }
@@ -281,11 +285,12 @@ class Analysis extends Interpreter {
         let flag = this.flags.get(key);
         if (!flag) {
           flag = this.newCell(bool(this.one), { name: 'freshness' });
-          Object.assign(flag, { born: 0, freshness: { cell, value, reads: new Set(), views: [] } });
+          Object.assign(flag, { born: 0, freshness: { cell, value, reads: new Set(), controls: new Set(), views: [] } });
           this.flags.set(key, flag);
         }
         flag.freshness.views.push(f);
         for (const read of shown.reads) flag.freshness.reads.add(read);
+        for (const c of shown.controls) flag.freshness.controls.add(c);
         flags.push(flag);
       }
       this.viewResults.set(f, { flags, reads: shown.reads });
@@ -312,8 +317,23 @@ class Analysis extends Interpreter {
     }
     Object.assign(this, { checks: saved.checks, lateErrors: saved.late, warnings: saved.warnings, outside: saved.outside, examining: false, reading: null });
     if (!changes || [...changes.keys()].some(cell => !cell.slot)) return null;
-    const values = [...changes].filter(([, value]) => (value.k === 'text' || value.k === 'bool') && !usesInput(value));
-    return { values, reads };
+    // A control changes by itself. That only works when every change also runs a handler, which may run the view.
+    const controls = [...reads].filter(c => c.isControl);
+    if (controls.some(c => this.connected(c).some(e => !this.listeners.get(e)?.change.length))) return null;
+    const values = [...changes].filter(([, value]) => value.k === 'text' || value.k === 'bool');
+    return { values, controls, reads: [...reads].filter(c => c.loadValue !== undefined) };
+  }
+
+  controlsChanged(elements) {
+    for (const flag of this.flags.values()) {
+      if ([...flag.freshness.controls].some(c => this.connected(c).some(e => elements.includes(e)))) this.put(flag, bool(this.zero));
+    }
+  }
+  /** The elements that change together with a control: choosing one radio button clears the others. */
+  connected({ kind, element }) {
+    if (kind !== 'radio') return [element];
+    const name = element.attrs.get('name');
+    return this.page.elements.filter(e => e === element || (name && e.tag === 'input' && e.attrs.get('type')?.toLowerCase() === 'radio' && e.attrs.get('name') === name));
   }
 
   /** Called at the end of every function call. */
@@ -332,14 +352,15 @@ class Analysis extends Interpreter {
   }
   /** Does the page show this formula right after loading? */
   freshAtStart({ freshness: { cell, value, views, reads } }) {
-    if (!this.seed || isFixed(cell.loadValue)) {
+    const isRandom = [cell, ...reads].some(c => c.seeded);
+    if (!isRandom) {
       const state = this.startingState();
-      const show = v => (v.k === 'text' ? readText(v.text, state, this.strings) : evaluate(v.node, { state }));
-      if (show(cell.loadValue) !== show(value)) return false;
-      if (!this.seed) return true;
+      const input = Object.fromEntries(this.controls.map(c => [`c${c.id}`, c.init]));
+      const show = v => (v.k === 'text' ? readText(v.text, state, this.strings, input) : evaluate(v.node, { state, input }));
+      return show(cell.loadValue) === show(value);
     }
     // With a random start there are many first pages, so prove it from the order of things during the load.
-    return views.some(({ lastRun }) => lastRun && cell.lastWrite <= lastRun.end && [...reads].every(c => c.lastWrite < lastRun.start));
+    return views.some(({ lastRun }) => lastRun && cell.loadedAt <= lastRun.end && [...reads].every(c => c.loadedAt < lastRun.start));
   }
 
   /** The value of every state after loading, when the random generator starts at its default. */
@@ -359,7 +380,7 @@ class Analysis extends Interpreter {
   findRanges(start) {
     const steps = [...new Set(this.graph.nodes.filter(isConst).flatMap(n => [n.value - 1, n.value, n.value + 1]))].filter(Number.isInteger).sort((a, b) => a - b);
     const ranges = start.map(v => [v, v]);
-    ranges[SEED_STATE] = [0, RANDOM.modulo - 1];
+    ranges[SEED_STATE] = this.fixedRanges.get(SEED_STATE);
     this.rangeOfState = new Map(ranges.map((r, i) => [i, r]));
     const boot = this.seed ? this.bootChanges() : new Map();
     const all = [...this.results, { changes: boot, inputs: new Map() }];
@@ -420,28 +441,7 @@ class Analysis extends Interpreter {
     const order = new Map([...new Set(kept)].sort((a, b) => a - b).map((id, i) => [id, i]));
     if (!this.seed) order.delete(SEED_STATE);
 
-    const graph = new Graph(), copies = new Map();
-    const copy = root => {
-      const stack = [root];
-      while (stack.length) {
-        const n = stack[stack.length - 1];
-        if (copies.has(n)) { stack.pop(); continue; }
-        const waiting = n.args.filter(x => !copies.has(x));
-        if (waiting.length) { stack.push(...waiting); continue; }
-        copies.set(n, isConst(n) ? graph.constant(n.value) : n.op === 'input' ? graph.input(n.value)
-          : n.op === 'state' ? graph.state(order.get(n.value)) : graph.op(n.op, ...n.args.map(x => copies.get(x))));
-        stack.pop();
-      }
-      return copies.get(root);
-    };
-    const copyText = t => {
-      switch (t.t) {
-        case 'lit': return t;
-        case 'cat': return { t: 'cat', parts: t.parts.map(copyText) };
-        case 'sel': return { t: 'sel', cond: copy(t.cond), a: copyText(t.a), b: copyText(t.b) };
-        default: return { t: t.t, node: copy(t.node) };
-      }
-    };
+    const graph = new Graph(), copy = copier(graph, id => order.get(id)), copyText = t => mapText(t, copy);
 
     const state = [];
     for (const [id, i] of order) {
@@ -481,6 +481,8 @@ class Analysis extends Interpreter {
       }
     });
 
+    const shownBy = this.mergeEqualStates(graph, state, next, [...order.keys()].map(id => Boolean(this.states[id].cell.slot)));
+
     const slots = [];
     for (const cell of [...this.slots.values()].sort((a, b) => a.slot.element.order - b.slot.element.order)) {
       if (!cell.written) continue;
@@ -491,13 +493,38 @@ class Analysis extends Interpreter {
       else slots.push({ prop, el, node: copy(value.node) });
     }
 
+    // Drop the states that turned out to be copies, and number the rest again.
+    const model = renumber({ state, next, slots }, shownBy, this.seed ? order.get(SEED_STATE) : null);
     return {
-      graph, strings: this.strings, state, next,
-      seed: this.seed ? order.get(SEED_STATE) ?? null : null,
+      ...model, strings: this.strings,
       argCount: Math.max(0, ...sources.map(s => s.args?.length ?? 0)),
       controls: this.controls.map(c => ({ id: c.id, el: c.element.key, kind: c.kind, init: c.init, optionCount: c.options.length })),
-      sources, slots, warnings: [...this.warnings.values()],
+      sources, warnings: [...this.warnings.values()],
     };
+  }
+  /**
+   * After `count++; el.textContent = count;` the page part and the variable are the same number forever. Finds such
+   * pairs: start by assuming that all states with the same start are equal, and split them until every event
+   * keeps equal states equal. Returns for each state the one that stands for it. Variables always stay.
+   */
+  mergeEqualStates(graph, state, next, isPagePart) {
+    const best = (a, b) => (isPagePart[a] === isPagePart[b] ? a - b : isPagePart[a] - isPagePart[b]);
+    let groups = new Map(), leader = [];
+    const divide = keyOf => {
+      groups = new Map();
+      state.forEach((_, i) => { const k = keyOf(i); groups.set(k, [...(groups.get(k) ?? []), i]); });
+      const out = [];
+      for (const list of groups.values()) { const first = [...list].sort(best)[0]; for (const i of list) out[i] = first; }
+      const same = out.every((x, i) => x === leader[i]);
+      leader = out;
+      return !same;
+    };
+    divide(i => `${state[i].type} ${state[i].init}`);
+    for (;;) {
+      const copy = copier(graph, id => leader[id]);
+      if (!divide(i => `${leader[i]} ${copy(next[i]).id}`)) break;
+    }
+    return leader.map((x, i) => (isPagePart[i] ? x : i));
   }
   controlOf(element) { return this.controls.find(c => c.element === element).id; }
   alwaysDisabled(element) {
@@ -507,6 +534,41 @@ class Analysis extends Interpreter {
 }
 
 // ---------------------------------------------------------------- helpers
+
+/** Copies formulas into another graph, with other state numbers. Shared parts stay shared. */
+function copier(graph, stateId) {
+  const copies = new Map();
+  return root => {
+    const stack = [root];
+    while (stack.length) {
+      const n = stack[stack.length - 1];
+      if (copies.has(n)) { stack.pop(); continue; }
+      const waiting = n.args.filter(x => !copies.has(x));
+      if (waiting.length) { stack.push(...waiting); continue; }
+      copies.set(n, isConst(n) ? graph.constant(n.value) : n.op === 'input' ? graph.input(n.value)
+        : n.op === 'state' ? graph.state(stateId(n.value)) : graph.op(n.op, ...n.args.map(x => copies.get(x))));
+      stack.pop();
+    }
+    return copies.get(root);
+  };
+}
+function mapText(t, f) {
+  switch (t.t) {
+    case 'lit': return t;
+    case 'cat': return { t: 'cat', parts: t.parts.map(p => mapText(p, f)) };
+    case 'sel': return { t: 'sel', cond: f(t.cond), a: mapText(t.a, f), b: mapText(t.b, f) };
+    default: return { t: t.t, node: f(t.node) };
+  }
+}
+function renumber({ state, next, slots }, leader, seed) {
+  const kept = state.map((_, i) => i).filter(i => leader[i] === i), graph = new Graph();
+  const copy = copier(graph, id => kept.indexOf(leader[id]));
+  return {
+    graph, state: kept.map((i, id) => ({ ...state[i], id })), next: kept.map(i => copy(next[i])),
+    seed: seed === null || seed === undefined ? null : kept.indexOf(seed),
+    slots: slots.map(s => (s.text ? { ...s, text: mapText(s.text, copy) } : { ...s, node: copy(s.node) })),
+  };
+}
 
 /** Every graph node directly inside a value. */
 function nodesOf(value) {
@@ -524,18 +586,6 @@ function nodesOfText(t) {
 }
 /** False when the value depends on the random generator's starting point. */
 const isFixed = value => nodesOf(value).every(isConst);
-
-function usesInput(value) {
-  const seen = new Set(), stack = nodesOf(value);
-  while (stack.length) {
-    const n = stack.pop();
-    if (seen.has(n)) continue;
-    seen.add(n);
-    if (n.op === 'input') return true;
-    stack.push(...n.args);
-  }
-  return false;
-}
 
 /** Equal formulas give equal text here. */
 function signature(value) {

@@ -4,11 +4,13 @@ import vm from 'node:vm';
 import { evaluate } from '../../src/graph.js';
 import { parsePage, textOf } from '../../src/frontend.js';
 import { interpret, readText } from '../../src/interp.js';
+import { matches, parseSelector } from '../../src/interp/selectors.js';
 
 /** Runs the compiled model: the meaning the generated CSS must have. */
 export class ModelRun {
-  constructor(model) {
+  constructor(model, page) {
     this.model = model;
+    this.sameGroup = (a, b) => page.byKey.get(a).attrs.get('name') === page.byKey.get(b).attrs.get('name');
     this.state = model.state.map(s => s.init);
     this.controls = {};
     for (const c of model.controls) this.controls[`c${c.id}`] = c.init;
@@ -29,7 +31,7 @@ export class ModelRun {
   change(key, value) {
     const c = this.model.controls.find(x => x.el === key);
     if (!c) return;
-    if (c.kind === 'radio') throw new Error('Use changeRadio');
+    if (c.kind === 'radio') for (const x of this.model.controls) if (x.kind === 'radio' && this.sameGroup(x.el, key)) this.controls[`c${x.id}`] = 0;
     this.controls[`c${c.id}`] = value;
     this.fire(this.model.sources.find(s => s.kind === 'change' && s.control === c.id));
   }
@@ -74,7 +76,12 @@ export class RealRun {
   tick() { for (const f of this.timers) f(); }
   change(key, value) {
     const e = this.get(key);
-    if (e.tag === 'select') e.selectedIndex = value; else e.checked = Boolean(value);
+    if (e.tag === 'select') e.selectedIndex = value;
+    else {
+      const { attrs } = this.page.byKey.get(key);
+      if (attrs.get('type') === 'radio') for (const [other, x] of this.elements) if (other.attrs.get('name') === attrs.get('name')) x.checked = false;
+      e.checked = Boolean(value);
+    }
     e.dispatch('change');
   }
   view(names) {
@@ -93,7 +100,8 @@ function fakeElement(e, run) {
   const classes = new Set(e.classes), listeners = [];
   const flag = initial => { let v = initial; return { get: () => v, set: x => { v = Boolean(x); }, enumerable: true }; };
   const element = {
-    tag: e.tag, id: e.id, checked: e.attrs.has('checked'), selectedIndex: 0,
+    tag: e.tag, id: e.id, checked: e.attrs.has('checked'),
+    selectedIndex: Math.max(0, (e.node.childNodes ?? []).filter(n => n.tagName === 'option').findIndex(o => o.attrs.some(a => a.name === 'selected'))),
     dataset: Object.fromEntries([...e.attrs].filter(([n]) => n.startsWith('data-')).map(([n, v]) => [n.slice(5).replace(/-(.)/g, (_, c) => c.toUpperCase()), v])),
     get textContent() { return shown; },
     set textContent(v) { shown = v === null || v === undefined ? '' : String(v); },
@@ -108,8 +116,7 @@ function fakeElement(e, run) {
     },
     addEventListener(type, f) { if (!listeners.some(l => l.type === type && l.f === f && !l.property)) listeners.push({ type, f }); },
     dispatch(type) { for (const l of [...listeners]) if (l.type === type) l.f.call(element, { type, target: element, currentTarget: element }); },
-    /** '#id', '.class' and 'tag' only. */
-    fits: s => s.split(',').map(x => x.trim()).some(x => (x[0] === '#' ? e.id === x.slice(1) : x[0] === '.' ? classes.has(x.slice(1)) : e.tag === x)),
+fits: selector => matches(e, parseSelector(selector, m => { throw new Error(m); }), (x, name) => run.elements.get(x).classList.contains(name)),
   };
   for (const type of ['click', 'change']) {
     Object.defineProperty(element, `on${type}`, { set(f) {
@@ -125,7 +132,7 @@ function fakeElement(e, run) {
 /** Compiles and runs both sides with the same events. Returns null, or the first difference. */
 export function compare(html, events, { names } = {}) {
   const page = parsePage(html), model = interpret(page);
-  const a = new ModelRun(model), b = new RealRun(page);
+  const a = new ModelRun(model, page), b = new RealRun(page);
   const look = step => {
     const mine = a.view(), real = b.view(Object.keys(mine));
     for (const n of Object.keys(mine)) if (mine[n] !== real[n]) return { step, what: n, compiled: mine[n], javascript: real[n] };
@@ -155,6 +162,7 @@ export function possibleEvents(page) {
     if (e.tag === 'button') out.push(['click', e.key]);
     if (e.tag === 'select') e.node.childNodes.filter(n => n.tagName === 'option').forEach((_, i) => out.push(['change', e.key, i]));
     if (e.tag === 'input' && e.attrs.get('type') === 'checkbox') out.push(['change', e.key, 0], ['change', e.key, 1]);
+    if (e.tag === 'input' && e.attrs.get('type') === 'radio') out.push(['change', e.key, 1]);
   }
   return out;
 }

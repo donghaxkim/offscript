@@ -246,7 +246,7 @@ function control(vm, e, node) {
     if (e.tag === 'select' && (e.attrs.has('multiple') || +(e.attrs.get('size') ?? 1) > 1)) vm.fail(node, 'Lists that allow several choices are not supported.', 'Use checkboxes, or a <select> with one choice.');
     const options = e.tag === 'select' ? vm.page.elements.filter(o => o.tag === 'option' && within(o, e)) : [];
     const kind = e.tag === 'select' ? 'select' : e.attrs.get('type').toLowerCase();
-    c = { id: vm.controls.length, element: e, kind, options, init: kind === 'select' ? firstChoice(options) : +e.attrs.has('checked') };
+    c = { id: vm.controls.length, isControl: true, element: e, kind, options, init: kind === 'select' ? firstChoice(options) : +e.attrs.has('checked') };
     if (kind === 'select' && !options.length) vm.fail(node, 'This <select> has no options.', 'Put the options in the HTML.');
     vm.controls.push(c);
     c.node = vm.graph.input(`c${c.id}`);
@@ -262,7 +262,7 @@ const firstChoice = options => {
   return chosen ?? Math.max(0, options.findIndex(o => !o.attrs.has('disabled') && !(o.parent.tag === 'optgroup' && o.parent.attrs.has('disabled'))));
 };
 /** While the page loads, a control still has the value written in the HTML. */
-const live = (vm, c) => (vm.loading ? vm.graph.constant(c.init) : c.node);
+const live = (vm, c) => { vm.reading?.add(c); return vm.loading ? vm.graph.constant(c.init) : c.node; };
 
 function readElement(vm, e, name, key, node) {
   switch (name) {
