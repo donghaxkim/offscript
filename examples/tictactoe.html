@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tic-tac-toe</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #ffb0c8; color: #17206b;
+  font-family: "Avenir Next", "Segoe UI", Inter, Roboto, sans-serif; }
+main { width: min(100%, 400px); }
+h1 { font: 900 34px/1 "Arial Black", "Archivo Black", "Segoe UI Black", Inter, sans-serif; letter-spacing: -1.5px; }
+#status { margin: 8px 0 18px; font-size: 20px; font-weight: 600; }
+.board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; background: #17206b; }
+.cell { aspect-ratio: 1; border: 0; background: #ffb0c8; color: #17206b; cursor: pointer; touch-action: manipulation;
+  font: 900 min(23vw, 96px)/1 "Arial Black", "Archivo Black", "Segoe UI Black", Inter, sans-serif;
+  display: grid; place-items: center; transition: background .2s; }
+@media (hover: hover) { .cell:hover { background: #ffc5d6; } }
+.cell:active { background: #ff98b7; }
+.cell span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); font-size: 1px; }
+.cell b { font-weight: 900; transform: scale(.3); }
+.cell.taken b { transform: none; transition: transform .18s cubic-bezier(.3, 1.8, .6, 1); }
+.cell.o { color: #c4122f; }
+.cell.win { background: #17206b; color: #fff; }
+button:focus-visible { outline: 4px solid #17206b; outline-offset: 3px; z-index: 1; }
+.foot { display: grid; grid-template-columns: repeat(3, auto) 1fr; gap: 20px; align-items: center; margin-top: 22px; }
+dt { font-size: 15px; }
+dd { font-size: 30px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.new { justify-self: end; height: 54px; padding: 0 18px; border: 0; border-radius: 8px; background: #17206b; color: #fff;
+  box-shadow: 0 5px 0 #c96f8c; font: 700 17px/1 "Avenir Next", "Segoe UI", Inter, Roboto, sans-serif;
+  cursor: pointer; touch-action: manipulation; transition: transform .06s, box-shadow .06s; }
+.new:active { transform: translateY(4px); box-shadow: 0 1px 0 #c96f8c; }
+@media (prefers-reduced-motion: reduce) { .cell b { transform: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tic-tac-toe</h1>
+  <p id="status" role="status"></p>
+  <div class="board">
+    <button class="cell"><span>Top left</span><b></b></button>
+    <button class="cell"><span>Top middle</span><b></b></button>
+    <button class="cell"><span>Top right</span><b></b></button>
+    <button class="cell"><span>Middle left</span><b></b></button>
+    <button class="cell"><span>Centre</span><b></b></button>
+    <button class="cell"><span>Middle right</span><b></b></button>
+    <button class="cell"><span>Bottom left</span><b></b></button>
+    <button class="cell"><span>Bottom middle</span><b></b></button>
+    <button class="cell"><span>Bottom right</span><b></b></button>
+  </div>
+  <dl class="foot">
+    <div><dt>You</dt><dd id="wins"></dd></div>
+    <div><dt>Computer</dt><dd id="losses"></dd></div>
+    <div><dt>Draws</dt><dd id="draws"></dd></div>
+    <button class="new" onclick="newGame()">New game</button>
+  </dl>
+</main>
+<script>
+const LINES = [[0,1,2], [3,4,5], [6,7,8], [0,3,6], [1,4,7], [2,5,8], [0,4,8], [2,4,6]];
+const FAVOURITES = [4, 0, 2, 6, 8, 1, 3, 5, 7];   // centre, corners, edges
+
+const cells = document.querySelectorAll('.cell');
+const marks = document.querySelectorAll('.cell b');
+const board = ['', '', '', '', '', '', '', '', ''];
+const winning = [false, false, false, false, false, false, false, false, false];
+let turns = 0;
+let message = 'Your move';
+let wins = 0, losses = 0, draws = 0;
+
+function hasWon(mark) {
+  let won = false;
+  for (const line of LINES) {
+    if (board[line[0]] === mark && board[line[1]] === mark && board[line[2]] === mark) {
+      won = true;
+      for (const i of line) winning[i] = true;
+    }
+  }
+  return won;
+}
+
+// The empty square that would complete a line for this player, or -1.
+function gapFor(mark) {
+  for (const line of LINES) {
+    const a = board[line[0]], b = board[line[1]], c = board[line[2]];
+    if (a === '' && b === mark && c === mark) return line[0];
+    if (a === mark && b === '' && c === mark) return line[1];
+    if (a === mark && b === mark && c === '') return line[2];
+  }
+  return -1;
+}
+
+// Win if possible, otherwise block, otherwise take the best free square.
+function computerMove() {
+  let move = gapFor('O');
+  if (move === -1) move = gapFor('X');
+  for (const i of FAVOURITES) if (move === -1 && board[i] === '') move = i;
+  board[move] = 'O';
+  turns++;
+}
+
+function play(i) {
+  if (message !== 'Your move' || board[i] !== '') return;
+  board[i] = 'X';
+  turns++;
+  if (hasWon('X')) {
+    message = 'You win!';
+    wins++;
+  } else if (turns === 9) {
+    message = 'It’s a draw';
+    draws++;
+  } else {
+    computerMove();
+    if (hasWon('O')) {
+      message = 'The computer wins';
+      losses++;
+    }
+  }
+  render();
+}
+
+function newGame() {
+  for (let i = 0; i < 9; i++) {
+    board[i] = '';
+    winning[i] = false;
+  }
+  turns = 0;
+  message = 'Your move';
+  render();
+}
+
+function render() {
+  cells.forEach((cell, i) => {
+    marks[i].textContent = board[i];
+    cell.classList.toggle('taken', board[i] !== '');
+    cell.classList.toggle('o', board[i] === 'O');
+    cell.classList.toggle('win', winning[i]);
+  });
+  document.getElementById('status').textContent = message;
+  document.getElementById('wins').textContent = wins;
+  document.getElementById('losses').textContent = losses;
+  document.getElementById('draws').textContent = draws;
+}
+
+cells.forEach((cell, i) => cell.addEventListener('click', () => play(i)));
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Corner Oven: build your pizza</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { background: #fff; color: #1c1c1c; font: 17px/1.4 "Avenir Next", "Segoe UI", Inter, Roboto, sans-serif; }
+h1, h2, .price, .shop { font-family: Rockwell, "Rockwell Nova", "Roboto Slab", "Bookman Old Style", "DejaVu Serif", serif; }
+.page { display: grid; grid-template-columns: 1fr 1fr; min-height: 100vh; }
+.table { position: sticky; top: 0; height: 100vh; min-height: 460px; display: grid; grid-template-rows: auto 1fr; place-items: center;
+  padding: 28px; background: #c9261a; color: #fff; overflow: hidden; }
+.shop { justify-self: start; font-size: 26px; font-weight: 700; }
+
+/* The pizza: a crust, and one layer per topping */
+.pizza { position: relative; width: min(38vw, 66vh); aspect-ratio: 1; border-radius: 50%; transform: scale(.76); transition: transform .35s cubic-bezier(.3, 1.5, .6, 1);
+  background: radial-gradient(circle, #ffd467 0 56%, #f3b73f 60%, #b8321c 61% 63%, #d98b3a 64% 69%, #b96a24 70.5%); }
+.pizza.medium { transform: scale(.88); }
+.pizza.large { transform: scale(1); }
+.layer { position: absolute; inset: 0; opacity: 0; transform: scale(1.35); transition: opacity .2s, transform .3s; }
+.layer.on { opacity: 1; transform: none; }
+.layer i { position: absolute; width: 15%; aspect-ratio: 1; }
+.layer i:nth-child(1) { left: 42%; top: 13%; }
+.layer i:nth-child(2) { left: 67%; top: 27%; rotate: 70deg; }
+.layer i:nth-child(3) { left: 69%; top: 55%; rotate: 130deg; }
+.layer i:nth-child(4) { left: 46%; top: 71%; rotate: 200deg; }
+.layer i:nth-child(5) { left: 19%; top: 60%; rotate: 260deg; }
+.layer i:nth-child(6) { left: 16%; top: 31%; rotate: 310deg; }
+.layer i:nth-child(7) { left: 42%; top: 42%; rotate: 20deg; }
+.pepperoni i { border-radius: 50%; background: radial-gradient(circle at 35% 35%, #e8674a 0 9%, transparent 10%), radial-gradient(circle at 65% 60%, #e8674a 0 8%, transparent 9%), #b3261a; border: 2px solid #7f150d; }
+.mushroom { rotate: 28deg; }
+.mushroom i:nth-child(7), .basil i:nth-child(7) { left: 26%; top: 45%; }
+.olives i:nth-child(7) { left: 64%; top: 26%; }
+.mushroom i { width: 13%; background: linear-gradient(#e9dcc6, #e9dcc6) 50% 100% / 34% 60% no-repeat, radial-gradient(circle at 50% 50%, #8a6a4c 0 48%, transparent 50%) 0 0 / 100% 100% no-repeat; clip-path: polygon(0 0, 100% 0, 100% 52%, 68% 52%, 68% 100%, 32% 100%, 32% 52%, 0 52%); }
+.olives { inset: 20%; rotate: 47deg; }
+.olives i { width: 14%; border-radius: 50%; background: radial-gradient(circle, #ffd467 0 30%, #26301b 33%); }
+.basil { inset: 17%; rotate: 8deg; }
+.basil i { width: 15%; border-radius: 0 100%; background: linear-gradient(to top right, transparent 48%, #1b5a20 48% 52%, transparent 52%), #3a9440; }
+
+/* The form */
+.form { width: min(100%, 520px); padding: 26px 32px; }
+h1 { margin-bottom: 8px; font-size: 38px; line-height: 1.1; }
+h2 { font-size: 20px; }
+fieldset { border: 0; padding: 0; margin-top: 22px; }
+legend { padding: 0; margin-bottom: 10px; font-size: 18px; font-weight: 700; }
+input:focus-visible, select:focus-visible, button:focus-visible { outline: 3px solid #0b4fd6; outline-offset: 3px; }
+input { width: 22px; height: 22px; accent-color: #c9261a; flex: none; }
+.sizes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.sizes label { display: grid; gap: 4px; padding: 12px; border: 2px solid #1c1c1c; border-radius: 8px; cursor: pointer; }
+.sizes label.picked { background: #ffd467; }
+.sizes b { font-size: 18px; }
+.toppings label { display: flex; align-items: center; gap: 12px; min-height: 46px; border-top: 1px solid #b9b9b9; cursor: pointer; }
+.toppings label span { margin-left: auto; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 24px; font-weight: 700; }
+.stepper { display: flex; align-items: center; gap: 14px; font-size: 22px; font-variant-numeric: tabular-nums; }
+button, select { font: inherit; font-weight: 700; color: inherit; touch-action: manipulation; }
+button { cursor: pointer; transition: transform .06s, box-shadow .06s; }
+button:disabled { opacity: .35; cursor: default; }
+.small { min-width: 46px; height: 44px; padding: 0 14px; border: 2px solid #1c1c1c; border-radius: 8px; background: #fff; }
+.small:active { transform: translateY(2px); background: #ffd467; }
+.small.used { background: #1c1c1c; color: #fff; }
+select { height: 44px; max-width: 62%; padding: 0 10px; border: 2px solid #1c1c1c; border-radius: 8px; background: #fff; }
+.order { display: flex; justify-content: space-between; align-items: center; width: 100%; height: 64px; margin-top: 26px; padding: 0 22px;
+  border: 0; border-radius: 10px; background: #c9261a; color: #fff; box-shadow: 0 6px 0 #7f150d; font-size: 20px; }
+.order:active { transform: translateY(5px); box-shadow: 0 1px 0 #7f150d; }
+.receipt { list-style: none; margin: 24px 0; padding: 0; border-block: 3px solid #1c1c1c; }
+.receipt li { padding: 10px 0; }
+.receipt span + span { float: right; }
+.receipt li + li:not(.extra) { border-top: 1px solid #b9b9b9; }
+.receipt .extra { padding: 0 0 6px; border: 0; color: #555; }
+.receipt .sum { font-size: 24px; font-weight: 700; }
+
+@media (max-width: 760px) {
+  .page { grid-template-columns: 1fr; }
+  .page { align-content: start; }
+  .table { z-index: 1; height: 190px; min-height: 0; padding: 20px; grid-template: auto / auto 1fr; place-items: start end; }
+  .shop { width: min-content; font-size: 28px; line-height: 1.1; }
+  .pizza { width: 260px; margin: -48px -38px 0 0; }
+  .form { padding: 24px 20px 32px; margin: auto; }
+  h1 { font-size: 31px; }
+}
+@media (prefers-reduced-motion: reduce) { .pizza, .layer { transition: none; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="table">
+    <p class="shop">Corner Oven</p>
+    <div class="pizza" id="pizza" role="img" aria-label="Your pizza so far">
+      <div class="layer mushroom"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="layer pepperoni"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="layer olives"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="layer basil"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+  </div>
+
+  <div class="form" id="builder">
+    <h1>Build your pizza</h1>
+    <fieldset>
+      <legend>Size</legend>
+      <div class="sizes">
+        <label><input type="radio" name="size" autocomplete="off"><b>Small</b>$11</label>
+        <label><input type="radio" name="size" autocomplete="off" checked><b>Medium</b>$14</label>
+        <label><input type="radio" name="size" autocomplete="off"><b>Large</b>$18</label>
+      </div>
+    </fieldset>
+    <fieldset class="toppings">
+      <legend>Toppings on tomato and mozzarella</legend>
+      <label><input type="checkbox" autocomplete="off">Mushrooms <span>$2</span></label>
+      <label><input type="checkbox" autocomplete="off" checked>Pepperoni <span>$3</span></label>
+      <label><input type="checkbox" autocomplete="off">Black olives <span>$2</span></label>
+      <label><input type="checkbox" autocomplete="off">Fresh basil <span>$1</span></label>
+    </fieldset>
+    <div class="row">How many?
+      <div class="stepper">
+        <button class="small" id="fewer" aria-label="One fewer">−</button>
+        <output id="quantity"></output>
+        <button class="small" id="more" aria-label="One more">+</button>
+      </div>
+    </div>
+    <div class="row"><label for="delivery">Delivery</label>
+      <select id="delivery" autocomplete="off">
+        <option value="pickup">Pick up, free</option>
+        <option value="bike">By bike, $4</option>
+        <option value="express">Express, $7</option>
+      </select>
+    </div>
+    <div class="row">Two-pizza deal: $5 off
+      <button class="small" id="deal"></button>
+    </div>
+    <button class="order" id="order">Place order <span class="price" id="total"></span></button>
+  </div>
+
+  <div class="form" id="placed" hidden>
+    <h1>Order placed</h1>
+    <p>This is a demo, so nothing was charged and the oven is off.</p>
+    <ul class="receipt">
+      <li><span id="line-pizza"></span><span id="line-pizza-price"></span></li>
+      <li class="extra">with mushrooms</li>
+      <li class="extra">with pepperoni</li>
+      <li class="extra">with black olives</li>
+      <li class="extra">with fresh basil</li>
+      <li><span id="line-delivery"></span><span id="line-delivery-price"></span></li>
+      <li id="line-deal"><span>Two-pizza deal</span><span>−$5</span></li>
+      <li class="sum"><span>Total</span><span class="price" id="line-total"></span></li>
+    </ul>
+    <button class="small" id="change">Change order</button>
+  </div>
+</div>
+<script>
+const SIZES = ['Small', 'Medium', 'Large'];
+const SIZE_PRICES = [11, 14, 18];
+const TOPPING_PRICES = [2, 3, 2, 1];
+
+const $ = id => document.getElementById(id);
+const sizeInputs = document.querySelectorAll('.sizes input');
+const sizeLabels = document.querySelectorAll('.sizes label');
+const toppingInputs = document.querySelectorAll('.toppings input');
+const layers = document.querySelectorAll('.layer');
+const extras = document.querySelectorAll('.extra');
+
+const toppings = [false, true, false, false];
+let size = 1;
+let quantity = 1;
+let delivery = 'pickup';
+let deal = false;
+let placed = false;
+
+function render() {
+  let each = SIZE_PRICES[size];
+  toppings.forEach((on, i) => {
+    if (on) each += TOPPING_PRICES[i];
+    layers[i].classList.toggle('on', on);
+    extras[i].hidden = !on;
+  });
+  const fee = delivery === 'express' ? 7 : delivery === 'bike' ? 4 : 0;
+  const dealApplies = deal && quantity > 1;
+  const total = each * quantity + fee - (dealApplies ? 5 : 0);
+
+  $('pizza').classList.toggle('medium', size === 1);
+  $('pizza').classList.toggle('large', size === 2);
+  sizeLabels.forEach((label, i) => label.classList.toggle('picked', i === size));
+  $('quantity').textContent = quantity;
+  $('fewer').disabled = quantity === 1;
+  $('more').disabled = quantity === 9;
+  $('deal').textContent = quantity === 1 ? 'Needs two' : deal ? 'Remove' : 'Apply';
+  $('deal').disabled = quantity === 1;
+  $('deal').classList.toggle('used', dealApplies);
+  $('total').textContent = `$${total}`;
+
+  $('builder').hidden = placed;
+  $('placed').hidden = !placed;
+  $('line-pizza').textContent = `${quantity} × ${SIZES[size]} pizza`;
+  $('line-pizza-price').textContent = `$${each * quantity}`;
+  $('line-delivery').textContent = delivery === 'express' ? 'Express delivery' : delivery === 'bike' ? 'Bike delivery' : 'Pick up';
+  $('line-delivery-price').textContent = `$${fee}`;
+  $('line-deal').hidden = !dealApplies;
+  $('line-total').textContent = `$${total}`;
+}
+
+sizeInputs.forEach((input, i) => input.addEventListener('change', () => { size = i; render(); }));
+toppingInputs.forEach((input, i) => input.addEventListener('change', () => { toppings[i] = input.checked; render(); }));
+$('delivery').addEventListener('change', () => { delivery = $('delivery').value; render(); });
+$('fewer').addEventListener('click', () => { quantity = Math.max(1, quantity - 1); render(); });
+$('more').addEventListener('click', () => { quantity = Math.min(9, quantity + 1); render(); });
+$('deal').addEventListener('click', () => { deal = !deal; render(); });
+$('order').addEventListener('click', () => { placed = true; render(); });
+$('change').addEventListener('click', () => { placed = false; render(); });
+render();
+</script>
+</body>
+</html>

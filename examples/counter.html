@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Counter</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #ffc61a; color: #000;
+  font-family: Bahnschrift, "DIN Alternate", "Franklin Gothic Medium", "Fira Sans", "Roboto", sans-serif; }
+main { width: min(100%, 540px); }
+h1 { font-size: 26px; }
+#count { display: block; margin: 12px 0 24px; border-block: 6px solid #000; text-align: center;
+  font-size: min(36vw, 210px); font-weight: 800; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.keys { display: grid; grid-template-columns: 1fr 2fr; gap: 14px; }
+button { height: 84px; border: 0; border-radius: 10px; background: #fff; color: #000; box-shadow: 0 7px 0 #b98700;
+  font: inherit; font-size: 22px; font-weight: 700; cursor: pointer; touch-action: manipulation; transition: transform .06s, box-shadow .06s; }
+button:active { transform: translateY(6px); box-shadow: 0 1px 0 #b98700; }
+button:focus-visible { outline: 4px solid #0038d1; outline-offset: 3px; }
+.add { grid-row: span 2; height: auto; background: #000; color: #ffc61a; font-size: 76px; box-shadow: 0 7px 0 #6b4e00; }
+.add:active { box-shadow: 0 1px 0 #6b4e00; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Counter</h1>
+  <output id="count">0</output>
+  <div class="keys">
+    <button onclick="change(-1)" aria-label="Subtract one">−1</button>
+    <button class="add" onclick="change(1)" aria-label="Add one">+1</button>
+    <button onclick="change(-count)">Reset</button>
+  </div>
+</main>
+<script>
+let count = 0;
+
+function change(amount) {
+  count += amount;
+  document.getElementById('count').textContent = count;
+}
+</script>
+</body>
+</html>

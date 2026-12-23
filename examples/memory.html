@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: #1546c9; color: #fff;
+  font-family: ui-rounded, "Hiragino Maru Gothic ProN", "Arial Rounded MT Bold", Nunito, "Trebuchet MS", sans-serif; }
+main { width: min(100%, 480px); }
+header { display: flex; align-items: baseline; justify-content: space-between; }
+h1 { font-size: 34px; line-height: 1; }
+.moves { font-size: 20px; }
+#hint { margin: 8px 0 18px; font-size: 18px; }
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.card { aspect-ratio: 3 / 4; border: 5px solid #fff; border-radius: 12px; cursor: pointer; touch-action: manipulation;
+  background: radial-gradient(circle at 50% 100%, #ff5a36 0 22%, #fff 23% 34%, #ff5a36 35% 56%, #fff 57% 68%, #ff5a36 69%) 0 0 / 50% 20%;
+  box-shadow: 0 5px 0 #0b2a80; font-size: min(11vw, 54px); line-height: 1; padding: 0; transition: transform .1s; }
+.card span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); font-size: 1px; }
+.card:active { transform: translateY(4px); }
+.card.up { background: #fff; animation: turn .22s ease-out; }
+.card.found { background: #ffd84a; border-color: #ffd84a; box-shadow: 0 0 0 #0b2a80; transition: background .4s .2s, border-color .4s .2s; }
+@keyframes turn { from { transform: scaleX(0); } }
+button:focus-visible { outline: 4px solid #ffd84a; outline-offset: 3px; }
+.new { width: 100%; height: 56px; margin-top: 22px; border: 0; border-radius: 12px; background: #ff5a36; color: #000;
+  box-shadow: 0 6px 0 #0b2a80; font: inherit; font-size: 20px; font-weight: 700; cursor: pointer; touch-action: manipulation; transition: transform .06s, box-shadow .06s; }
+.new:active { transform: translateY(5px); box-shadow: 0 1px 0 #0b2a80; }
+@media (max-width: 420px) { .cards { grid-template-columns: repeat(3, 1fr); } .card { aspect-ratio: 1; font-size: 15vw; } }
+@media (prefers-reduced-motion: reduce) { .card { animation-duration: 1ms !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Memory</h1><p class="moves">Moves: <b id="moves"></b></p></header>
+  <p id="hint" role="status"></p>
+  <div class="cards">
+    <button class="card"><span>Card 1</span><b></b></button>
+    <button class="card"><span>Card 2</span><b></b></button>
+    <button class="card"><span>Card 3</span><b></b></button>
+    <button class="card"><span>Card 4</span><b></b></button>
+    <button class="card"><span>Card 5</span><b></b></button>
+    <button class="card"><span>Card 6</span><b></b></button>
+    <button class="card"><span>Card 7</span><b></b></button>
+    <button class="card"><span>Card 8</span><b></b></button>
+    <button class="card"><span>Card 9</span><b></b></button>
+    <button class="card"><span>Card 10</span><b></b></button>
+    <button class="card"><span>Card 11</span><b></b></button>
+    <button class="card"><span>Card 12</span><b></b></button>
+  </div>
+  <button class="new" onclick="newGame()">New game</button>
+</main>
+<script>
+const ANIMALS = ['🐙', '🦀', '🐠', '🐳', '🐢', '🦞'];
+
+const cards = document.querySelectorAll('.card');
+const faces = document.querySelectorAll('.card b');
+const deck = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5];
+const found = [false, false, false, false, false, false, false, false, false, false, false, false];
+let first = -1, second = -1;    // the cards turned over this move, -1 for none
+let pairs = 0;
+let moves = 0;
+
+function newGame() {
+  for (let i = 11; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const card = deck[i];
+    deck[i] = deck[j];
+    deck[j] = card;
+  }
+  for (let i = 0; i < 12; i++) found[i] = false;
+  first = -1;
+  second = -1;
+  pairs = 0;
+  moves = 0;
+  render();
+}
+
+function turnOver(i) {
+  if (found[i]) return;
+  if (second !== -1) {          // two cards that did not match: turn them back
+    first = -1;
+    second = -1;
+  }
+  if (i === first) return;
+  if (first === -1) {
+    first = i;
+  } else {
+    moves++;
+    if (deck[i] === deck[first]) {
+      found[i] = true;
+      found[first] = true;
+      first = -1;
+      pairs++;
+    } else {
+      second = i;
+    }
+  }
+  render();
+}
+
+function render() {
+  cards.forEach((card, i) => {
+    const up = found[i] || i === first || i === second;
+    faces[i].textContent = up ? ANIMALS[deck[i]] : '';
+    card.classList.toggle('up', up);
+    card.classList.toggle('found', found[i]);
+  });
+  document.getElementById('moves').textContent = moves;
+  document.getElementById('hint').textContent =
+    pairs === 6 ? `All six pairs in ${moves} moves!` :
+    second !== -1 ? 'No match. Pick another card.' :
+    first !== -1 ? 'Now find its twin.' : 'Find the matching pairs.';
+}
+
+cards.forEach((card, i) => card.addEventListener('click', () => turnOver(i)));
+newGame();
+</script>
+</body>
+</html>

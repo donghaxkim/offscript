@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculator</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 340px); place-content: center; padding: 20px; background: #b9c4c9; color: #fff;
+  font-family: "Helvetica Neue", Helvetica, Inter, Arial, sans-serif; }
+main { padding: 22px; border-radius: 22px; background: #242628; border-bottom: 10px solid #000; }
+h1 { font-size: 15px; font-weight: 600; }
+.screen { display: flex; align-items: center; justify-content: space-between; height: 84px; margin: 14px 0 10px; padding: 0 12px;
+  border: 3px solid #000; border-radius: 6px; background: #c3cfb4; color: #14180f; }
+#sign { font-size: 24px; }
+#display { font-size: min(11.5vw, 42px); font-weight: 500; font-variant-numeric: tabular-nums; }
+.note { margin-bottom: 20px; font-size: 12.5px; letter-spacing: -.2px; color: #c4c9cc; }
+.keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 12px; }
+button { height: 58px; border: 0; border-radius: 29px; background: #4b4f53; color: #fff; box-shadow: 0 5px 0 #000;
+  font: 500 24px/1 "Helvetica Neue", Helvetica, Inter, Arial, sans-serif;
+  cursor: pointer; touch-action: manipulation; transition: transform .06s, box-shadow .06s; }
+button:active { transform: translateY(4px); box-shadow: 0 1px 0 #000; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.op { background: #7d4527; }
+.clear { background: #c8321f; }
+.equals { background: #f7c600; color: #000; }
+.wide { grid-column: span 2; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Calculator</h1>
+  <div class="screen"><span id="sign"></span><output id="display">0</output></div>
+  <p class="note">Whole numbers. Division drops the remainder.</p>
+  <div class="keys">
+    <button class="clear wide" onclick="clearAll()">Clear</button>
+    <button class="op" onclick="erase()" aria-label="Delete last digit">⌫</button>
+    <button class="op" onclick="choose('÷')" aria-label="Divide">÷</button>
+    <button onclick="digit(7)">7</button>
+    <button onclick="digit(8)">8</button>
+    <button onclick="digit(9)">9</button>
+    <button class="op" onclick="choose('×')" aria-label="Multiply">×</button>
+    <button onclick="digit(4)">4</button>
+    <button onclick="digit(5)">5</button>
+    <button onclick="digit(6)">6</button>
+    <button class="op" onclick="choose('−')" aria-label="Subtract">−</button>
+    <button onclick="digit(1)">1</button>
+    <button onclick="digit(2)">2</button>
+    <button onclick="digit(3)">3</button>
+    <button class="op" onclick="choose('+')" aria-label="Add">+</button>
+    <button class="wide" onclick="digit(0)">0</button>
+    <button class="equals wide" onclick="equals()" aria-label="Equals">=</button>
+  </div>
+</main>
+<script>
+const MAX = 99999999;   // eight digits
+
+let shown = 0;          // the number on the screen
+let stored = 0;         // the number waiting on the left of the sign
+let sign = '';
+let fresh = true;       // does the next digit start a new number?
+let error = false;
+
+function digit(d) {
+  if (error) return;
+  if (fresh) shown = d;
+  else if (shown < 10000000) shown = shown * 10 + d;
+  fresh = false;
+  render();
+}
+
+function erase() {
+  if (error || fresh) return;
+  shown = Math.trunc(shown / 10);
+  render();
+}
+
+function result() {
+  if (sign === '+') return stored + shown;
+  if (sign === '−') return stored - shown;
+  if (sign === '×') return stored * shown;
+  if (sign === '÷') return Math.trunc(stored / shown);
+  return shown;
+}
+
+function calculate() {
+  if (sign === '÷' && shown === 0) {
+    error = true;
+  } else {
+    const answer = result();
+    if (Math.abs(answer) > MAX) error = true;
+    else shown = answer;
+  }
+  fresh = true;
+}
+
+function choose(next) {
+  if (error) return;
+  if (!fresh) calculate();
+  stored = shown;
+  sign = next;
+  render();
+}
+
+function equals() {
+  if (error) return;
+  calculate();
+  sign = '';
+  render();
+}
+
+function clearAll() {
+  shown = 0;
+  stored = 0;
+  sign = '';
+  fresh = true;
+  error = false;
+  render();
+}
+
+function render() {
+  document.getElementById('display').textContent = error ? 'Error' : shown;
+  document.getElementById('sign').textContent = error ? '' : sign;
+}
+
+render();
+</script>
+</body>
+</html>

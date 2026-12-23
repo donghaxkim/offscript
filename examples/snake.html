@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snake</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100vh; display: grid; place-items: center; padding: 16px; background: #0c5a3c; color: #fff;
+  font-family: Bahnschrift, "DIN Alternate", "Avenir Next Condensed", "Fira Sans", Roboto, sans-serif; }
+main { width: min(100%, 400px); }
+header { display: flex; align-items: baseline; justify-content: space-between; }
+h1 { font-size: 34px; line-height: 1; }
+.score { font-size: 20px; }
+#message { margin: 6px 0 14px; font-size: 18px; }
+.board { display: grid; grid-template-columns: repeat(8, 1fr); border: 8px solid #06301f; border-radius: 10px; overflow: hidden;
+  background: conic-gradient(#8fd14f 25%, #a2de66 0 50%, #8fd14f 0 75%, #a2de66 0) 0 0 / 25% 25%; transition: filter .4s; }
+.board.dead { filter: grayscale(1) brightness(.8); }
+.cell { aspect-ratio: 1; transition: background-color .15s; }
+.cell.snake { background-color: #1f3fae; }
+.cell.head { background: radial-gradient(circle at 30% 36%, #000 0 7%, #fff 8% 17%, transparent 18%),
+  radial-gradient(circle at 70% 36%, #000 0 7%, #fff 8% 17%, transparent 18%) #1f3fae; border-radius: 9px; }
+.cell.food { background: radial-gradient(circle at 50% 56%, #e0221b 0 44%, transparent 46%),
+  linear-gradient(#5b3413, #5b3413) 50% 2% / 10% 26% no-repeat; }
+.controls { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; }
+.pad { display: grid; grid-template-columns: repeat(3, 56px); grid-auto-rows: 52px; gap: 6px; }
+button { border: 0; border-radius: 10px; background: #fff; color: #06301f; box-shadow: 0 5px 0 #06301f;
+  font: inherit; cursor: pointer; touch-action: manipulation; transition: transform .06s, box-shadow .06s; }
+button:active { transform: translateY(4px); box-shadow: 0 1px 0 #06301f; }
+button:focus-visible { outline: 3px solid #ffd84a; outline-offset: 3px; }
+.pad i { display: block; width: 20px; height: 16px; margin: auto; background: #06301f; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.up { grid-area: 1 / 2; }
+.left { grid-area: 2 / 1; }
+.down { grid-area: 2 / 2; }
+.right { grid-area: 2 / 3; }
+.right i { rotate: 90deg; }
+.down i { rotate: 180deg; }
+.left i { rotate: -90deg; }
+.start { flex: 1; max-width: 150px; height: 72px; background: #ffd84a; font-size: 22px; font-weight: 700; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Snake</h1><p class="score">Apples: <b id="score"></b></p></header>
+  <p id="message" role="status"></p>
+  <div class="board" id="board" role="img" aria-label="Snake board, 8 by 8">
+    <i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i>
+    <i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i>
+    <i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i>
+    <i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i>
+    <i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i>
+    <i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i>
+    <i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i>
+    <i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i><i class="cell"></i>
+  </div>
+  <div class="controls">
+    <div class="pad">
+      <button class="up" onclick="turn(0)" aria-label="Up"><i></i></button>
+      <button class="left" onclick="turn(3)" aria-label="Left"><i></i></button>
+      <button class="down" onclick="turn(2)" aria-label="Down"><i></i></button>
+      <button class="right" onclick="turn(1)" aria-label="Right"><i></i></button>
+    </div>
+    <button class="start" id="start" onclick="startOrPause()"></button>
+  </div>
+</main>
+<script>
+const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];   // up, right, down, left
+
+const cells = document.querySelectorAll('.cell');
+
+// How many more moves each square stays part of the snake. The head is worth
+// the full length; every move takes one away from the rest.
+const life = [
+  0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, 0, 0, 0, 0,
+];
+let length, x, y, heading, moved, food;
+let playing, over;
+
+function restart() {
+  for (let i = 0; i < 64; i++) life[i] = 0;
+  life[33] = 1;
+  life[34] = 2;
+  life[35] = 3;
+  length = 3;
+  x = 3;
+  y = 4;
+  heading = 1;      // where the player wants to go
+  moved = 1;        // where the snake last went
+  food = 38;
+  playing = false;
+  over = false;
+}
+
+function clamp(n) {
+  return Math.max(0, Math.min(7, n));
+}
+
+function tick() {
+  if (!playing) return;
+  const nextX = x + DX[heading], nextY = y + DY[heading];
+  x = clamp(nextX);
+  y = clamp(nextY);
+  moved = heading;
+  const head = y * 8 + x;
+
+  if (x !== nextX || y !== nextY || life[head] > 1) {   // a wall, or itself
+    playing = false;
+    over = true;
+  } else {
+    const ate = head === food;
+    if (ate) {
+      length = Math.min(64, length + 1);
+      food = -1;
+    }
+    for (let i = 0; i < 64; i++) {
+      if (i === head) life[i] = length;
+      else if (!ate) life[i] = Math.max(0, life[i] - 1);
+    }
+    if (food === -1) {              // if the spot is taken, try again next tick
+      const spot = Math.floor(Math.random() * 64);
+      if (life[spot] === 0) food = spot;
+    }
+  }
+  render();
+}
+
+function turn(direction) {
+  if (over || direction === (moved + 2) % 4) return;    // no U-turns
+  heading = direction;
+  playing = true;
+  render();
+}
+
+function startOrPause() {
+  if (over) restart();
+  playing = !playing;
+  render();
+}
+
+function render() {
+  cells.forEach((cell, i) => {
+    cell.classList.toggle('snake', life[i] > 0);
+    cell.classList.toggle('head', i === y * 8 + x);
+    cell.classList.toggle('food', i === food);
+  });
+  document.getElementById('board').classList.toggle('dead', over);
+  document.getElementById('score').textContent = length - 3;
+  document.getElementById('start').textContent = over ? 'Play again' : playing ? 'Pause' : 'Start';
+  document.getElementById('message').textContent =
+    over ? 'Ouch! Game over.' : playing ? 'Eat the apples. Mind the walls.' : 'Press Start or an arrow.';
+}
+
+restart();
+render();
+setInterval(tick, 500);
+</script>
+</body>
+</html>
