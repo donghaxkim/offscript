@@ -3,7 +3,7 @@ import test, { after, before } from 'node:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fuzz, generateSpec, render } from './fuzz-browser.js';
+import { fuzz, generateSpec, render, ownProgram } from './fuzz-browser.js';
 import assert from 'node:assert/strict';
 import { chromium } from './browser.js';
 import { runDifferential, formatReport, stripCssRandom, scriptLeftovers, findTimer } from './differential.js';
@@ -80,11 +80,20 @@ test('the fuzzer catches, shrinks and saves a broken compiler', async () => {
   const saveDir = await mkdtemp(path.join(tmpdir(), 'offscript-fuzz-'));
   // this "compiler" just deletes the script, so the page never even draws
   const compile = html => ({ html: html.replace(/<script>[\s\S]*<\/script>/, '') });
-  const r = await fuzz({ compile, programs: 1, clicks: 5, seed: 2, browser, saveDir, shrinkBudget: 40 });
+  const r = await fuzz({ compile, generate: ownProgram, programs: 1, clicks: 5, seed: 2, browser, saveDir, shrinkBudget: 40 });
   assert.equal(r.failures.length, 1);
   assert.equal(r.failures[0].kind, 'mismatch');
   const saved = await readFile(r.failures[0].file, 'utf8');
   assert.ok(saved.length < render(generateSpec(2)).length, 'statements were dropped');
   assert.equal(r.failures[0].script.length, 0, 'events were dropped');
+  await rm(saveDir, { recursive: true, force: true });
+});
+
+test('the fuzzer can use the front end\'s random pages', async () => {
+  const saveDir = await mkdtemp(path.join(tmpdir(), 'offscript-fuzz-'));
+  const compile = html => html.replace(/<script>[\s\S]*<\/script>/, '');
+  const r = await fuzz({ compile, programs: 2, clicks: 3, seed: 1, browser, saveDir, shrinkBudget: 5 });
+  assert.equal(r.ran, 2);
+  assert.ok(r.failures.every(f => f.kind === 'mismatch'), JSON.stringify(r.failures));
   await rm(saveDir, { recursive: true, force: true });
 });

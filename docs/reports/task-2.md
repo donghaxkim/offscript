@@ -23,11 +23,12 @@ So `test/fuzz-browser.js` has only been run against a deliberately useless "comp
   Ticks are counted against real time.
 - Also rejects `<script>`, `on...=` and `javascript:` in the compiled page.
 - `fuzz-browser.js`: random small apps, compile, compare, shrink (events, then statements), save to
-  `test/regressions/`. Uses `test/helpers/programs.js` only if it exports `generatePage` or `randomPage`
-  (it did not exist), otherwise its own generator.
+  `test/regressions/`. Uses `randomProgram` from `test/helpers/programs.js` (front-end author) when present,
+  otherwise its own generator. Statement shrinking works only with its own generator; with theirs, only events
+  are shrunk.
 
 ## Evidence (all run on 2026-12-23)
-- `node --test test/differential.test.js`: 18 of 18 pass, about 2 minutes.
+- `node --test test/differential.test.js`: 19 of 19 pass, about 2 minutes.
   11 planted bugs all fail with a message naming the element: old `clamp` comparison, dropped event,
   off-by-one, class never removed, stale text, hidden element shown, 1234567 shown as 1234570,
   disabled button still usable, leftover script, slow timer, fast timer.

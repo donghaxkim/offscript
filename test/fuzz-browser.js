@@ -89,17 +89,19 @@ draw();
 `;
 }
 
-/** Uses test/helpers/programs.js when it offers a generator of whole pages; otherwise our own. */
+/** Uses the front end's random pages (test/helpers/programs.js) when present; otherwise our own. */
 async function loadGenerator() {
   try {
     const m = await import('./helpers/programs.js');
-    const g = m.generatePage ?? m.randomPage;
-    if (g) return seed => ({ html: g(seed) });
+    const g = m.randomProgram;
+    if (g) return seed => ({ html: g(seed).html }); // its `timer` flag is not needed: the rig looks itself
   } catch (e) {
     if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e;
   }
-  return seed => { const spec = generateSpec(seed); return { spec, html: render(spec) }; };
+  return ownProgram;
 }
+
+export const ownProgram = seed => { const spec = generateSpec(seed); return { spec, html: render(spec) }; };
 
 /** Compiles and compares once. Returns null when all is well. */
 async function attempt(compile, html, options) {
@@ -148,14 +150,15 @@ async function shrink(compile, spec, html, failure, options, budget) {
 /**
  * @param {object} o
  * @param {(html:string)=>(string|{html:string})} [o.compile]  default: compile() from ../src/index.js
+ * @param {(seed:number)=>{html:string, spec?:object}} [o.generate]  only programs with a `spec` can lose statements
  * @returns {Promise<{ran:number, failures:object[]}>}
  */
 export async function fuzz({
-  compile, programs = 20, clicks = 40, seed = 1, shrinkBudget = 60,
+  compile, generate, programs = 20, clicks = 40, seed = 1, shrinkBudget = 60,
   saveDir = path.join(here, 'regressions'), browser, log = () => {},
 } = {}) {
   compile ??= (await import('../src/index.js')).compile;
-  const generate = await loadGenerator();
+  generate ??= await loadGenerator();
   const own = browser ?? await chromium.launch();
   const failures = [];
   try {
