@@ -2,7 +2,8 @@
 // can be compared.
 import vm from 'node:vm';
 import { evaluate } from '../../src/graph.js';
-import { parsePage, textOf } from '../../src/frontend.js';
+import { insertNodes, isInPage, makeElement, parseHtml, parsePage, removeChildren, setAttributeOf, innerHtmlOf, textNodeOf, textOf } from '../../src/frontend.js';
+import { REFLECTED } from '../../src/interp/build.js';
 import { interpret, readText } from '../../src/interp.js';
 import { matches, parseSelector } from '../../src/interp/selectors.js';
 import { declarations } from '../../src/interp/styles.js';
@@ -53,29 +54,42 @@ export class RealRun {
   constructor(page) {
     this.page = page;
     this.random = 12345;
-    this.elements = new Map(page.elements.map(e => [e, fakeElement(e, this)]));
+    this.at = 0;
+    this.elements = new Map();
+    for (const e of page.elements) this.of(e);
     this.timers = [];
     this.loaded = [];
-    const all = this.all = [...this.elements.values()];
+    const all = () => page.elements.map(e => this.of(e));
+    const make = e => { this.at++; return this.of(e); };
     const document = {
-      getElementById: id => all.find(e => e.id === id) ?? null,
-      querySelectorAll: s => list(all.filter(e => e.fits(s))),
-      querySelector: s => all.find(e => e.fits(s)) ?? null,
-      getElementsByClassName: s => liveList(() => all.filter(e => s.split(/\s+/).every(c => e.classList.contains(c)))),
-      getElementsByTagName: s => liveList(() => all.filter(e => s === '*' || e.tag === s.toLowerCase())),
+      getElementById: id => all().find(e => e.id === id) ?? null,
+      querySelectorAll: s => list(all().filter(e => e.fits(s))),
+      querySelector: s => all().find(e => e.fits(s)) ?? null,
+      getElementsByClassName: s => liveList(() => all().filter(e => s.split(/\s+/).every(c => e.classList.contains(c)))),
+      getElementsByTagName: s => liveList(() => all().filter(e => s === '*' || e.tag === s.toLowerCase())),
       addEventListener: (_, f) => this.loaded.push(f),
-      body: all.find(e => e.tag === 'body'),
+      createElement: tag => make(makeElement(page, tag.toLowerCase(), 1)),
+      createDocumentFragment: () => make(Object.assign(makeElement(page, 'o-fragment', 1), { isFragment: true })),
+      createTextNode: s => ({ text: String(s) }),
+      body: all().find(e => e.tag === 'body'),
     };
     const math = Object.create(Math);
     math.random = () => (this.random = (this.random * 1103 + 12345) % 99991) / 99991;
     this.context = vm.createContext({ document, Math: math, console: { log() {} }, 
       setInterval: (f, ms) => { const id = { timer: this.timers.length }; this.timers.push({ id, f, ms }); return id; },
       clearInterval: id => { this.timers = this.timers.filter(t => t.id !== id); }, addEventListener: (_, f) => this.loaded.push(f) });
-    for (const h of page.handlers) {
-      this.elements.get(h.element)[`on${h.event}`] = vm.runInContext(`(function (event) { ${h.code}\n})`, this.context);
-    }
-    for (const s of page.scripts) vm.runInContext(s.code, this.context);
+    this.addHandlers(page.handlers);
+    for (const s of page.scripts) { this.loadedUpTo = s.element.offset; vm.runInContext(s.code, this.context); }
+    this.loadedUpTo = Infinity;
     for (const f of this.loaded) f();
+  }
+  addHandlers(handlers) {
+    for (const h of handlers) this.of(h.element)[`on${h.event}`] = vm.runInContext(`(function (event) { ${h.code}\n})`, this.context);
+  }
+  /** The fake element that goes with an element of the page. */
+  of(e) {
+    if (!this.elements.has(e)) this.elements.set(e, fakeElement(e, this));
+    return this.elements.get(e);
   }
   get(key) { return this.elements.get(this.page.byKey.get(key)); }
   click(key) { const e = this.get(key); if (!e.disabled) e.dispatch('click'); }
@@ -85,7 +99,7 @@ export class RealRun {
     if (e.tag === 'select') e.selectedIndex = value;
     else {
       const { attrs } = this.page.byKey.get(key);
-      if (attrs.get('type') === 'radio') for (const [other, x] of this.elements) if (other.attrs.get('name') === attrs.get('name')) x.checked = false;
+      if (attrs.get('type') === 'radio') for (const [other, x] of [...this.elements]) if (other.attrs.get('name') === attrs.get('name')) x.checked = false;
       e.checked = Boolean(value);
     }
     e.dispatch('input');
@@ -95,7 +109,7 @@ export class RealRun {
     return Object.fromEntries(names.map(name => {
       const [key, prop, className] = name.split(' '), e = this.get(key);
       // element.style.color = 'red' is compiled to a class with a name of its own.
-      const style = [...(this.page.styleRules?.names ?? [])].find(([, c]) => c === className)?.[0].split(': ');
+      const style = [...(this.styleNames ?? [])].find(([, c]) => c === className)?.[0].split(': ');
       if (style) return [name, e.style[style[0]] === style[1]];
       return [name, prop === 'text' ? e.textContent : prop === 'class' ? e.classList.contains(className) : e[prop]];
     }));
@@ -118,15 +132,39 @@ function fakeStyle(e) {
   return style;
 }
 
+const dataName = name => `data-${String(name).replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`;
+const options = e => (e.node.childNodes ?? []).flatMap(n => (n.tagName === 'option' ? [n] : n.tagName === 'optgroup' ? n.childNodes.filter(o => o.tagName === 'option') : []));
+
 function fakeElement(e, run) {
-  let shown = textOf(e.node);
-  const classes = new Set(e.classes), listeners = [];
-  const of = x => (x ? run.elements.get(x) : null), kids = x => run.page.elements.filter(y => y.parent === x);
+  let shown = null, chosen = null;
+  let classes = new Set(e.classes);
+  const listeners = [];
+  const of = x => (x ? run.of(x) : null), kids = x => run.page.elements.filter(y => y.parent === x);
   const inside = x => { for (let p = x.parent; p; p = p.parent) if (p === e) return true; return false; };
   const below = f => run.page.elements.filter(x => inside(x) && f(of(x))).map(of);
   const flag = initial => { let v = initial; return { get: () => v, set: x => { v = Boolean(x); }, enumerable: true }; };
   const element = {
-    tag: e.tag, tagName: e.tag.toUpperCase(), id: e.id, checked: e.attrs.has('checked'), style: fakeStyle(e),
+    tag: e.tag, tagName: e.tag.toUpperCase(), page: e, checked: e.attrs.has('checked'), style: fakeStyle(e),
+    get id() { return e.id; }, set id(v) { setAttributeOf(e, 'id', String(v)); }, set value(v) { setAttributeOf(e, 'value', String(v)); },
+    appendChild(x) { element.append(x); return x; },
+    append(...list) { element.insert(list, false); }, prepend(...list) { element.insert(list, true); },
+    insert(list, first) {
+      const nodes = list.flatMap(x => (x.page ? (x.page.isFragment ? [...x.page.node.childNodes] : [x.page.node]) : [textNodeOf(x.text ?? String(x))]));
+      insertNodes(run.page, e, nodes, { first, loadedUpTo: run.loadedUpTo });
+    },
+    insertAdjacentHTML(where, html) { element.addHtml(html, where === 'afterbegin'); },
+    addHtml(html, first) {
+      const { nodes, handlers } = parseHtml(run.page, e, html, 1);
+      insertNodes(run.page, e, nodes, { first, loadedUpTo: run.loadedUpTo });
+      run.addHandlers(handlers);
+    },
+    setAttribute(n, v) {
+      setAttributeOf(e, n.toLowerCase(), String(v));
+      if (n === 'class') classes = new Set(e.classes);
+      if (n === 'checked') element.checked = true;
+      if (n === 'style') Object.assign(element.style, Object.fromEntries((declarations(String(v)) ?? []).map(([a, b]) => [a.replace(/-([a-z])/g, (_, c) => c.toUpperCase()), b])));
+    },
+    removeAttribute(n) { setAttributeOf(e, n, null); if (n === 'class') classes = new Set(); },
     get parentElement() { return of(e.parent); }, get parentNode() { return of(e.parent); },
     get children() { return liveList(() => kids(e).map(of)); }, get childElementCount() { return kids(e).length; },
     get firstElementChild() { return of(kids(e)[0]); }, get lastElementChild() { return of(kids(e).at(-1)); },
@@ -140,14 +178,23 @@ function fakeElement(e, run) {
     get className() { return [...classes].join(' '); },
     set className(v) { classes.clear(); for (const c of String(v).split(/\s+/)) if (c) classes.add(c); },
     get innerText() { return shown; }, set innerText(v) { element.textContent = v; },
-    get innerHTML() { return shown; }, set innerHTML(v) { element.textContent = v; },
-    selectedIndex: Math.max(0, (e.node.childNodes ?? []).filter(n => n.tagName === 'option').findIndex(o => o.attrs.some(a => a.name === 'selected'))),
-    dataset: Object.fromEntries([...e.attrs].filter(([n]) => n.startsWith('data-')).map(([n, v]) => [n.slice(5).replace(/-(.)/g, (_, c) => c.toUpperCase()), v])),
-    get textContent() { return shown; },
-    set textContent(v) { shown = v === null || v === undefined ? '' : String(v); },
+    get innerHTML() { return innerHtmlOf(e); }, 
+    set innerHTML(v) { if (/[<&]/.test(v)) { removeChildren(run.page, e); shown = null; element.addHtml(v, false); } else element.textContent = v; },
+    get selectedIndex() { return chosen ?? Math.max(0, options(e).findIndex(o => o.attrs.some(a => a.name === 'selected'))); },
+    set selectedIndex(v) { chosen = v; },
+    dataset: new Proxy({}, {
+      get: (_, name) => e.attrs.get(dataName(name)), has: (_, name) => e.attrs.has(dataName(name)),
+      set: (_, name, v) => { setAttributeOf(e, dataName(name), String(v)); return true; },
+    }),
+    get textContent() { return shown ?? textOf(e.node); },
+    set textContent(v) {
+      if (e.hasChildElements || e.madeAt) removeChildren(run.page, e);
+      shown = v === null || v === undefined ? '' : String(v);
+      if (e.madeAt && shown) insertNodes(run.page, e, [textNodeOf(shown)]);
+    },
     get value() {
       if (e.tag !== 'select') return e.attrs.get('value') ?? 'on';
-      const o = e.node.childNodes.filter(n => n.tagName === 'option')[element.selectedIndex];
+      const o = options(e)[element.selectedIndex];
       return o.attrs.find(a => a.name === 'value')?.value ?? textOf(o).trim();
     },
     classList: {
@@ -158,7 +205,7 @@ function fakeElement(e, run) {
     addEventListener(type, f) { if (!listeners.some(l => l.type === type && l.f === f && !l.property)) listeners.push({ type, f }); },
     dispatch(type) { for (const l of [...listeners]) if (l.type === type) l.f.call(element, { type, target: element, currentTarget: element, preventDefault() {}, stopPropagation() {} }); },
 
-fits: selector => matches(e, parseSelector(selector, m => { throw new Error(m); }), (x, name) => run.elements.get(x).classList.contains(name), x => run.elements.get(x).checked),
+fits: selector => matches(e, parseSelector(selector, m => { throw new Error(m); }), (x, name) => run.of(x).classList.contains(name), x => run.of(x).checked),
   };
   for (const type of ['click', 'change', 'input']) {
     Object.defineProperty(element, `on${type}`, { set(f) {
@@ -166,6 +213,11 @@ fits: selector => matches(e, parseSelector(selector, m => { throw new Error(m); 
       if (f === null) { if (old) listeners.splice(listeners.indexOf(old), 1); } else if (old) old.f = f; else listeners.push({ type, f, property: true });
     } });
   }
+  for (const [name, [attribute, kind]] of Object.entries(REFLECTED)) {
+    if (name in element || kind === 'flag') continue;
+    Object.defineProperty(element, name, { get: () => e.attrs.get(attribute) ?? '', set: v => setAttributeOf(e, attribute, String(v)), enumerable: true });
+  }
+  Object.defineProperty(element, 'selected', { set: v => setAttributeOf(e, 'selected', v ? '' : null) });
   Object.defineProperty(element, 'hidden', flag(e.attrs.has('hidden')));
   Object.defineProperty(element, 'disabled', flag(e.attrs.has('disabled')));
   return element;
@@ -177,7 +229,8 @@ export const canBeUsed = (run, key, hides) => { for (let e = run.get(key); e; e 
 /** Compiles and runs both sides with the same events. Returns null, or the first difference. */
 export function compare(html, events, { names, hides } = {}) {
   const page = parsePage(html), model = interpret(page);
-  const a = new ModelRun(model, page), b = new RealRun(page);
+  const a = new ModelRun(model, page), b = new RealRun(parsePage(html));     // building changes a page, so each has its own
+  b.styleNames = page.styleRules?.names;
   const look = step => {
     const mine = a.view(), real = b.view(Object.keys(mine));
     for (const n of Object.keys(mine)) if (mine[n] !== real[n]) return { step, what: n, compiled: mine[n], javascript: real[n] };

@@ -1,6 +1,7 @@
 // What the browser gives a program: document, elements, arrays, Math, timers. Anything not listed here is an error.
 import { isConst } from '../graph.js';
 import { textOf } from '../frontend.js';
+import { REFLECTED, append, clear, createElement, createFragment, isBuilding, isOpen, readHtml, writeAttribute, writeClasses, writeHtml, writePlainText, writeStyleText } from './build.js';
 import { MOST_DIGITS, toFixedText } from './numbers.js';
 import { matchCondition, matches, parseSelector } from './selectors.js';
 import { cssName, declarations, jsName, overlaps, styleProperty } from './styles.js';
@@ -287,6 +288,10 @@ function writeOne(vm, object, key, value, target, node) {
         object.missing ?? 'Give it a value first, or check it with if.');
       break;
     case 'member':
+      if (object.name === 'dataset' && name !== null && isOpen(vm, object.element) && fixedText(vm, value) !== null) {
+        writeAttribute(vm, object.element, `data-${name.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`, fixedText(vm, value), target);
+        return;
+      }
       if (object.name === 'style') { writeStyle(vm, object.element, name, value, target, node); return; }
       vm.fail(target, `\`${object.name}\` cannot be changed.`, 'Keep changing values in a variable.');
   }
@@ -329,7 +334,7 @@ const PAGE_ONLY = new Set(['html', 'head', 'body', 'title', 'option', 'optgroup'
 
 const CONTROLS_CANNOT = 'Only the person can change this, also with a Reset button. Put the starting value in the HTML. If the program must change it, use buttons that set a variable instead of this control.';
 const CANNOT_WRITE = {
-  innerHTML: 'Put all elements in the HTML, and show or hide them with .hidden.',
+  innerHTML: 'This works while the page loads. For what changes later: put all elements in the HTML, and show or hide them with .hidden.',
   outerHTML: 'Put all elements in the HTML, and show or hide them with .hidden.',
   outerText: 'Use textContent.',
   className: "Setting className works. To ask for one class, use classList.contains('name').",
@@ -389,9 +394,12 @@ const live = (vm, c) => { vm.reading?.add(c); return vm.loading ? vm.graph.const
 
 function readElement(vm, e, name, key, node) {
   switch (name) {
-    case 'textContent': case 'innerText': case 'innerHTML':
+    case 'textContent': case 'innerText': case 'innerHTML': {
+      const html = name === 'innerHTML' ? readHtml(vm, e, node) : null;
+      if (html !== null) return vm.string(html);
       vm.fail(node, `Reading \`${name}\` back from the page is not supported.`, 'Keep the value in a variable and read that.');
       break;
+    }
     case 'parentElement': return element(e.parent);
     case 'parentNode': return e.parent ? element(e.parent) : vm.fail(node, 'This is the whole document.', 'Use parentElement.');
     case 'children': {
@@ -436,7 +444,7 @@ function readElement(vm, e, name, key, node) {
 /** The elements directly inside this one. While a script runs, the ones after it do not exist yet. */
 function relatives(vm, e, node) {
   const all = vm.page.elements.filter(x => x.parent === e);
-  if (vm.loading && all.some(x => x.offset > vm.loadedUpTo)) vm.fail(node, 'Some of these elements come after this script.', 'Move the <script> to the end of <body>.');
+  if (all.some(x => !isThere(vm, x) && x.offset !== vm.loadedUpTo)) vm.fail(node, 'Some of these elements come after this script.', 'Move the <script> to the end of <body>.');
   return all;
 }
 const optionValue = o => o.attrs.get('value') ?? textOf(o.node).replace(/[ \t\n\f\r]+/g, ' ').replace(/^ | $/g, '');
@@ -452,9 +460,32 @@ function isPlain(vm, t, special) {
   }
 }
 
+/** Reads HTML that a script writes while the page loads, with the handlers in it. */
+function buildHtml(vm, e, html, how, node) {
+  for (const h of writeHtml(vm, e, html, how, node)) {
+    vm.checkNames(h);
+    setListener(vm, h.element, h.event, { k: 'attribute', ast: h.ast }, h);
+  }
+}
+
 function writeElement(vm, e, name, value, target, node) {
+  if (Object.hasOwn(REFLECTED, name) && isOpen(vm, e)) {
+    const [attribute, kind] = REFLECTED[name];
+    const v = kind === 'flag' ? vm.truthy(value, node) : fixedText(vm, value);
+    if ((kind === 'text' ? v !== null : isConst(v)) && writeAttribute(vm, e, attribute, kind === 'flag' ? Boolean(v.value) : v, target)) return;
+  }
   if (name === 'textContent' || name === 'innerText' || name === 'innerHTML') {
+    if (e.madeAt !== undefined && isBuilding(vm) && ['option', 'td', 'th'].includes(e.tag) && fixedText(vm, value) !== null && !/[<&]/.test(fixedText(vm, value)) && writePlainText(vm, e, fixedText(vm, value))) return;
+    if (name === 'innerHTML' && isBuilding(vm) && /^(select|table|tbody|thead|tfoot|tr)$/.test(e.tag) && fixedText(vm, value) !== null) { buildHtml(vm, e, fixedText(vm, value), 'all', target); return; }
     if (!e.isHtml || NO_TEXT.has(e.tag)) vm.fail(target, `The text of <${e.tag}> cannot be changed.`, 'Put a <span> or <p> in the page and change its text.');
+    const now = vm.asString(vm.perAlternative(value, x => (x.k === 'undef' || x.k === 'null' ? vm.string('') : x)));
+    const fixed = isBuilding(vm) && ['num', 'str', 'bool'].includes(now.k) ? fixedText(vm, now) : null;
+    if (name === 'innerHTML' && fixed !== null && /[<&]/.test(fixed)) { buildHtml(vm, e, fixed, 'all', target); return; }
+    if (fixed !== null && !(name === 'innerText' && /[\r\n]/.test(fixed))) {
+      if (e.hasChildElements) clear(vm, e, target);          // the text takes the place of the elements
+      if (fixed === '' && !vm.slots.has(`${e.key} text`)) { clear(vm, e, target); return; }
+      if (!vm.slots.has(`${e.key} text`) && writePlainText(vm, e, fixed)) return;
+    }
     if (e.hasChildElements) vm.fail(target, `<${e.tag}${e.id ? ` id="${e.id}"` : ''}> has elements inside, and setting its text would remove them.`, 'Put a <span> inside for the text that changes, and set the text of that.');
     // null and undefined show nothing here, although they would show their names inside a template.
     const shown = vm.perAlternative(value, x => (x.k === 'undef' || x.k === 'null' ? vm.string('') : x));
@@ -486,6 +517,8 @@ function changeClass(vm, e, name, node) {
 
 /** element.className = 'card ' + theme, when it can only be one of a few texts. */
 function writeClassName(vm, e, value, target, node) {
+  const fixed = isOpen(vm, e) ? fixedText(vm, value) : null;
+  if (fixed !== null && writeAttribute(vm, e, 'class', fixed, target)) return;
   const v = vm.textValue(vm.toText(vm.inside(value, node.right ?? node), node.right ?? node));
   const ids = v.k === 'str' && vm.choices(v.node);
   if (!ids) vm.fail(target, 'The compiler cannot tell which classes this can be.', "Use classList.toggle('name', condition) for each class.");
@@ -524,6 +557,8 @@ function styleSlot(vm, e, name, node) {
 function writeStyle(vm, e, name, value, target, node) {
   if (name === null) vm.fail(target, 'The name of this style is not fixed.', 'Write element.style.color.');
   name = jsName(name);
+  const fixed = isOpen(vm, e) && value.k !== 'null' ? fixedText(vm, value) : null;
+  if (fixed !== null && writeStyleText(vm, e, name, fixed)) return;
   checkStyle(vm, e, name, target);
   const property = styleProperty(name);
   const shown = vm.perAlternative(vm.inside(value, node.right ?? node), x => (x.k === 'null' ? vm.string('') : x));
@@ -640,12 +675,15 @@ function findByName(vm, root, method, args, node) {
   if (byClass) for (const n of names) vm.liveClasses.set(n, node);
   const found = vm.page.elements.filter(e => (!root || within(e, root)) && (byClass ? names.length && names.every(n => e.classes.includes(n)) : name === '*' || e.tag === name.toLowerCase()));
   // The list would grow as the rest of the page loads.
-  if (vm.loading && found.some(e => e.offset >= vm.loadedUpTo)) vm.fail(node, 'Some of these elements come after this script.', 'Move the <script> to the end of <body>.');
+  if (found.some(e => !isThere(vm, e))) vm.fail(node, 'Some of these elements come after this script.', 'Move the <script> to the end of <body>.');
   const list = vm.newArray(found.map(element), node.at);
   list.isList = true;
   list.isLive = true;                               // it has no forEach
   return list;
 }
+
+/** While a script runs, the elements after it do not exist yet. */
+const isThere = (vm, e) => !vm.loading || e.madeAt !== undefined || e.offset < vm.loadedUpTo;
 
 function selectorOf(vm, selector, node) {
   const text = fixedText(vm, selector ?? UNDEFINED);
@@ -675,7 +713,7 @@ function find(vm, root, selector, all, node) {
     const parsed = parseSelector(vm.strings[id], message => vm.fail(node, message, 'Use simple selectors: tag, #id, .class, [data-x="1"], :checked, and spaces or > between them.'));
     const found = [];
     for (const e of vm.page.elements) {
-      if (vm.loading && e.offset >= vm.loadedUpTo) break;
+      if (!isThere(vm, e)) continue;
       if (root && !within(e, root)) continue;
       const when = fitsNow(vm, e, parsed, node), d = vm.decide(when);
       if (d !== 0) found.push({ element: e, when: d ? vm.one : when });
@@ -718,7 +756,7 @@ function byId(vm, argument, node) {
   const search = id => {
     const name = vm.strings[id];
     const e = vm.page.elements.find(x => x.id === name && name);
-    if (e && !(vm.loading && e.offset >= vm.loadedUpTo)) return element(e);
+    if (e && isThere(vm, e)) return element(e);
     return missing(vm, `There is no element with id "${name}".`, node, x => x.id === name && name);
   };
   return (s.k === 'str' && vm.mapChoices(s.node, search)) || vm.fail(node, 'The compiler cannot tell which element this finds.', 'Put the elements in an array at the top, and use the array here.');
@@ -813,9 +851,28 @@ function elementMethod(vm, e, name, args, node) {
       if (!/^data-|^id$/.test(attribute)) vm.fail(node, 'Only data- attributes and the id can be read.', 'Use element.dataset.name.');
       return e.attrs.has(attribute) ? vm.string(e.attrs.get(attribute)) : NULL;
     }
-    case 'setAttribute': case 'removeAttribute': case 'toggleAttribute':
+    case 'setAttribute': case 'removeAttribute': case 'toggleAttribute': {
+      const attribute = fixedText(vm, args[0] ?? UNDEFINED), value = name === 'removeAttribute' ? null : fixedText(vm, args[1] ?? UNDEFINED);
+      if (name !== 'toggleAttribute' && attribute !== null && (name === 'removeAttribute' || value !== null) && writeAttribute(vm, e, attribute, value, node)) return UNDEFINED;
       vm.fail(node, `\`${name}\` is not supported.`, 'Use .hidden, .disabled or classList.toggle.'); break;
-    case 'appendChild': case 'append': case 'prepend': case 'remove': case 'insertBefore': case 'insertAdjacentHTML': case 'replaceChildren': case 'removeChild':
+    }
+    case 'appendChild': case 'append': case 'prepend': {
+      const children = args.map((a, i) => {
+        const v = vm.resolve(a);
+        if (v.k === 'element') return v.element;
+        const s = name === 'appendChild' || v.k === 'newtext' ? v.s ?? null : fixedText(vm, v);
+        return s ?? vm.fail(node.arguments[i] ?? node, `\`${name}\` needs an element${name === 'appendChild' ? '' : ' or a fixed text'}, but gets ${describe(v)}.`, 'Make it with document.createElement first.');
+      });
+      append(vm, e, children, name === 'prepend', node);
+      return name === 'appendChild' ? args[0] : UNDEFINED;
+    }
+    case 'insertAdjacentHTML': {
+      const where = fixedText(vm, args[0] ?? UNDEFINED)?.toLowerCase(), html = fixedText(vm, args[1] ?? UNDEFINED);
+      if (!isBuilding(vm) || html === null || !['beforeend', 'afterbegin'].includes(where)) vm.fail(node, "`insertAdjacentHTML` is only supported while the page loads, with 'beforeend' or 'afterbegin' and a fixed text.", 'Put all elements in the HTML, and show or hide them with .hidden.');
+      buildHtml(vm, e, html, where === 'beforeend' ? 'last' : 'first', node);
+      return UNDEFINED;
+    }
+    case 'remove': case 'insertBefore': case 'replaceChildren': case 'removeChild':
       vm.fail(node, `\`${name}\` is not supported: elements cannot be added or removed.`, 'Put all elements in the HTML, and show or hide them with .hidden.'); break;
     case 'click': vm.fail(node, '`click()` is not supported.', 'Call the handler function directly.'); break;
   }
@@ -850,6 +907,11 @@ function classMethod(vm, e, method, args, node) {
     return { result };
   }).filter(name => { if (typeof name === 'string') return true; if (name.result !== UNSET) lastResult = name.result; return false; });
   if (list.length && !names.length) return lastResult;
+  if (method !== 'contains' && names.length === list.length && names.every(n => n && !/[ \t\n\f\r]/.test(n)) && isOpen(vm, e)) {
+    const force = args[1] && method === 'toggle' ? vm.truthy(args[1], node) : null;
+    const on = method === 'add' || (method === 'toggle' && (force ? (isConst(force) ? Boolean(force.value) : null) : !e.classes.includes(names[0])));
+    if (on !== null && writeClasses(vm, e, names, method, on)) return method === 'toggle' ? vm.boolean(on) : UNDEFINED;
+  }
   if (!names.length) vm.fail(node, `classList.${method} needs a class name.`, "Write classList.toggle('name', condition).");
   for (const name of names) if (!name || /[ \t\n\f\r]/.test(name)) vm.fail(node, `"${name}" is not one class name.`, 'Use one name, without spaces.');
   if (method !== 'contains') for (const name of names) changeClass(vm, e, name, node);
@@ -885,6 +947,9 @@ function nativeMethod(vm, object, name, args, node, scope) {
       if (name === 'querySelector') return find(vm, null, args[0], false, node);
       if (name === 'querySelectorAll') return find(vm, null, args[0], true, node);
       if (name === 'getElementsByClassName' || name === 'getElementsByTagName') return findByName(vm, null, name, args, node);
+      if (name === 'createElement') return element(createElement(vm, fixedText(vm, args[0] ?? UNDEFINED), node));
+      if (name === 'createDocumentFragment') return element(createFragment(vm, node));
+      if (name === 'createTextNode' && isBuilding(vm) && fixedText(vm, args[0] ?? UNDEFINED) !== null) return { k: 'newtext', s: fixedText(vm, args[0]) };
       if (/^create/.test(name)) vm.fail(node, `\`${name}\` is not supported: elements cannot be added.`, 'Put all elements in the HTML, and show or hide them with .hidden.');
       vm.fail(node, `\`document.${name}\` is not supported.`, 'Use getElementById or querySelector.');
   }

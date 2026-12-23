@@ -18,7 +18,7 @@ offscript handles a small part of JavaScript. If your page uses something outsid
 The short version, for deciding whether your app fits:
 
 1. One HTML file, with the JavaScript and the CSS inside it.
-2. Every element the app will ever show is already in the HTML. The program shows, hides and fills elements. It does not create them.
+2. Every element the app will ever show is in the HTML, or the script makes it once while the page loads. After that the program shows, hides and fills elements. It does not add or remove them.
 3. People use it with buttons, checkboxes, radio buttons and dropdowns. They do not type, and there are no sliders. What people click is a `<button>`, not a `<div>` or `<li>`.
 4. It remembers whole numbers, true/false, and texts you wrote in the source, in variables, arrays and objects. Arrays keep their length and objects keep their keys.
 5. It can start again from zero when the page is reloaded.
@@ -171,6 +171,14 @@ A timer can also start in a handler, and there can be two timers. Both give a wa
 | All classes at once | `$('note').className = 'badge ' + (n > 5 ? 'high' : 'low');` |
 | One style, when it can only have a few values | `$('note').style.display = n > 5 ? 'none' : 'block'; $('out').style.color = COLOURS[n % 3];` |
 
+While the page loads, a script can also make elements. They become part of the HTML:
+
+<!-- check: top -->
+| What | Works |
+|---|---|
+| `createElement` and `append` | `for (let i = 0; i < 3; i++) { const b = document.createElement('button'); b.textContent = i; b.onclick = () => { b.classList.toggle('on'); }; $('note').appendChild(b); }` |
+| `innerHTML` with tags | `` $('note').innerHTML = COLOURS.map(c => `<button data-c="${c}">${c}</button>`).join(''); document.querySelectorAll('[data-c]').forEach(b => { b.onclick = () => { b.textContent = b.dataset.c.toUpperCase(); }; }); `` |
+
 Your own CSS decides what a class looks like. Transitions work. `innerText` works for text without line breaks, and `innerHTML` for text without tags.
 
 ## What does not, and what to write instead
@@ -218,8 +226,8 @@ In the last column, code that ends in `;` is tested too.
 <!-- check: click -->
 | What | Refused | Write instead |
 |---|---|---|
-| `innerHTML` with tags | `$('note').innerHTML = '<b>Hi</b>';` | Put both versions in the HTML and use `hidden`: `$('card').hidden = false;` |
-| Adding elements | `document.createElement('li');` | Put as many as you will ever need in the HTML, and hide the ones not in use. |
+| `innerHTML` with tags in a handler | `$('note').innerHTML = '<b>Hi</b>';` | Put both versions in the HTML and use `hidden`: `$('card').hidden = false;` |
+| Adding elements in a handler | `document.createElement('li');` | Make as many as you will ever need at the start, and hide the ones not in use. |
 | Removing elements | `$('note').remove();` | `$('note').hidden = true;` |
 | A style that can have many values | `$('note').style.width = n + '%';` | A few steps: `$('note').style.width = ['0%', '25%', '50%', '75%', '100%'][Math.min(4, Math.floor(n / 2))];` |
 | Unusual styles | `$('note').style.boxShadow = 'none';` | A class: `$('note').classList.toggle('flat', n > 5);` |
@@ -319,7 +327,7 @@ A warning means the page was written, and one case may differ. If the compiler c
 <!-- check: click -->
 | What | Warns | No warning |
 |---|---|---|
-| Dividing by something that can be 0. JavaScript gives Infinity or NaN; CSS gives another number. | `$('out').textContent = Math.floor(100 / n);` | `if (n !== 0) $('out').textContent = Math.floor(100 / n);` |
+| Dividing by something that can be 0. JavaScript gives Infinity or NaN; CSS gives another number. | `if (Math.floor(100 / n) > 20) word = 'hard';` | `if (n !== 0 && Math.floor(100 / n) > 20) word = 'hard';` |
 | Asking for an element by a class that perhaps no element has. JavaScript stops with an error; the page goes on. | `$('note').classList.toggle('on'); document.querySelector('.on').hidden = true;` | `$('note').classList.toggle('on'); const found = document.querySelector('.on'); if (found) found.hidden = true;` |
 | Writing past the end of an array. JavaScript makes it longer; the page ignores it. | `list[n] = 5;` | `if (n < 4) list[n] = 5;` |
 | `console.log` is left out. | `console.log(n);` | `$('out').textContent = n;` |

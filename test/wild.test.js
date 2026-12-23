@@ -21,6 +21,7 @@ const WORKS = {
   '09-theme-picker': {},
   '10-dice': {},
   '12-rock-paper-scissors': {},
+  '14-shopping-cart': {},
   '15-traffic-light': { warns: [EARLY] },
   '18-wizard': { hides: '.step:not(.active)' },
 };
@@ -29,13 +30,12 @@ const REFUSED = {
   '01-todo': [/Clicks on <li>/, 'can be done with <button>'],
   '03-bmi': [/Changes of <input>/, 'never: a slider cannot be read without JavaScript'],
   '08-star-rating': [/Clicks on <span>/, 'can be done with <button>'],
-  '11-hangman': [/createElement/, 'elements made by the program, and a list that grows'],
+  '11-hangman': [/length of an array/, 'a list that grows'],
   '13-pomodoro': [/Classes on <body>/, 'can be done with a <div> around everything'],
-  '14-shopping-cart': [/innerHTML/, 'elements made by the program'],
   '16-seat-picker': [/Clicks on <div>/, 'can be done with <button>'],
   '17-guest-names': [/`submit`/, 'never: typed text'],
   '19-dimmer': [/Changes of <input>/, 'never: a slider cannot be read without JavaScript'],
-  '20-connect-four': [/createElement/, 'elements made by the program, and clicks on <div>'],
+  '20-connect-four': [/Clicks on <div>/, 'can be done with <button>'],
 };
 
 const files = readdirSync(new URL('./wild/', import.meta.url)).filter(f => f.endsWith('.html')).map(f => f.slice(0, -5)).sort();

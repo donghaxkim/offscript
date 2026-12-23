@@ -119,7 +119,7 @@ const IN_A_HANDLER = {
   'two styles that say the same': ["$('out').style.background = 'red'; $('out').style.backgroundColor = 'blue';", "$('out').style.backgroundColor", /on the same element/, /classList\.toggle/],
   'a style of <body>': ["document.body.style.color = 'red';", 'document.body.style.color', /<body>/, /<div> around everything/],
   'attributes': ["$('out').setAttribute('x', 1);", "$('out').setAttribute", /setAttribute/, /\.hidden/],
-  'new elements': ["document.createElement('p');", 'document.createElement', /createElement/, /in the HTML/],
+  'new elements': ["document.createElement('p');", 'document.createElement', /while the page loads/, /at the start/],
   'removing elements': ["$('out').remove();", "$('out').remove", /added or removed/, /\.hidden/],
   'text of an element with elements inside': ["$('box').textContent = 'x';", "$('box').textContent", /has elements inside/, /<span>/],
   'typed text': ["n = Number($('text').value);", "$('text').value", /Typed text/, /<select>/],

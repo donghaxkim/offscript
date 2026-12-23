@@ -7,7 +7,7 @@
 //    remembered as they were last written, so a forgotten render() gives the same old text as the original.
 import { CompileError } from './errors.js';
 import { Graph, evaluate, isConst } from './graph.js';
-import { walk } from './frontend.js';
+import { isInPage, walk } from './frontend.js';
 import { isShadowedInAttribute } from './interp/attr-names.js';
 import { Columns, groupListeners, runCode, runListeners } from './interp/events.js';
 import { CannotShare, Interpreter, NotAView, SEED_STATE } from './interp/interpreter.js';
@@ -86,6 +86,9 @@ class Analysis extends Interpreter {
   afterLoad() {
     if (this.lateErrors.length) throw this.lateErrors[0];
     this.loading = false;
+    // What the program made or took out, and what is not in the page now, nobody can see or press.
+    for (const [id, cell] of this.slots) if (!isInPage(this.page, cell.slot.element)) this.slots.delete(id);
+    for (const e of [...this.listeners.keys()]) if (!isInPage(this.page, e)) this.listeners.delete(e);
     this.loadChecks = this.checks;
     this.loadCells = [...this.reachableCells(), ...this.timers.map(t => t.active)];
     for (const cell of [...this.loadCells, ...this.slots.values()]) {
@@ -535,6 +538,7 @@ class Analysis extends Interpreter {
   }
 
   model() {
+    const { page } = this;
     this.rememberTexts();
     const start = this.startingState();
     this.settleChecks(start);
@@ -592,7 +596,7 @@ class Analysis extends Interpreter {
 
     const slots = [];
     for (const cell of [...this.slots.values()].sort((a, b) => a.slot.element.order - b.slot.element.order)) {
-      if (!cell.written) continue;
+      if (!cell.written || !isInPage(page, cell.slot.element)) continue;
       const value = this.derived.get(cell) ?? this.representations.get(cell)?.current() ?? cell.loadValue;
       const { prop, el, name } = cell.slot;
       if (prop === 'text') slots.push({ prop, el, text: copyText(value.text), at: this.page.position(cell.at ?? 0) });
@@ -648,7 +652,7 @@ class Analysis extends Interpreter {
       if (page.styles.some(s => /\[\s*style/i.test(s.css))) this.fail(cell.at, 'The CSS of this page looks at the style attribute, so the program cannot change styles.', 'Use a class.');
       const head = page.elements.find(e => e.tag === 'head');
       const node = { nodeName: 'style', tagName: 'style', attrs: [], namespaceURI: head.node.namespaceURI, childNodes: [], parentNode: head.node };
-      const style = { key: `e${page.elements.length}`, order: page.elements.length, node, tag: 'style', attrs: new Map(), parent: head, id: '', classes: [], offset: 0, isHtml: true, hasChildElements: false };
+      const style = { key: `e${page.nextKey++}`, order: page.elements.length, node, tag: 'style', attrs: new Map(), parent: head, id: '', classes: [], offset: 0, isHtml: true, hasChildElements: false };
       head.node.childNodes.push(node);
       page.elements.push(style);
       page.byKey.set(style.key, style);

@@ -1,6 +1,6 @@
 // Reads the HTML file and finds everything the compiler needs: scripts, handler attributes, elements, styles.
 // Every position is an offset in the original HTML file, so errors point at the line the user sees.
-import { parse, parseFragment } from 'parse5';
+import { parse, parseFragment, serialize } from 'parse5';
 import * as acorn from 'acorn';
 import { CompileError } from './errors.js';
 
@@ -35,7 +35,7 @@ export function parsePage(html, filename = 'app.html') {
   const fail = (offset, message, hint = '') => { throw new CompileError(message, { ...lines.at(offset), hint }); };
   const document = parse(html, { sourceCodeLocationInfo: true });
   const page = {
-    html, filename, document, elements: [], byKey: new Map(), scripts: [], styles: [], handlers: [],
+    html, filename, document, elements: [], byKey: new Map(), byNode: new Map(), nextKey: 0, scripts: [], styles: [], handlers: [],
     /** Line and column (both from 1) of an offset in the file. */
     position: offset => lines.at(offset),
     fail,
@@ -49,7 +49,6 @@ function visit(node, parent, page) {
   if (node.tagName) {
     element = describe(node, parent, page);
     page.elements.push(element);
-    page.byKey.set(element.key, element);
     if (parent) parent.hasChildElements = true;
     if (node.tagName === 'script') readScript(element, page);
     if (node.tagName === 'style') readStyle(element, page);
@@ -61,9 +60,8 @@ function visit(node, parent, page) {
 
 function describe(node, parent, page) {
   const attrs = new Map(node.attrs.map(a => [a.prefix ? `${a.prefix}:${a.name}` : a.name, a.value]));
-  const order = page.elements.length;
-  return {
-    key: `e${order}`, order, node, tag: node.tagName, attrs, parent,
+  const element = {
+    key: `e${page.nextKey++}`, order: page.elements.length, node, tag: node.tagName, attrs, parent,
     id: attrs.get('id') ?? '',
     classes: (attrs.get('class') ?? '').split(/[ \t\n\f\r]+/).filter(Boolean),
     // <html>, <head> and <body> may be implied, and then have no place of their own.
@@ -71,6 +69,9 @@ function describe(node, parent, page) {
     isHtml: node.namespaceURI === HTML_NAMESPACE,
     hasChildElements: false,
   };
+  page.byKey.set(element.key, element);
+  page.byNode.set(node, element);
+  return element;
 }
 
 const rawContent = (node, html) => {
@@ -157,3 +158,78 @@ export function textOf(node) {
   if (node.nodeName === '#text') return node.value;
   return (node.childNodes ?? []).map(textOf).join('');
 }
+
+// ---------------------------------------------------------------- elements that a script makes while the page loads
+// These change the page itself, so for the rest of the compiler they were in the HTML from the start. `madeAt` is the
+// place in the file where the script made them.
+
+const detachedNode = tag => ({ nodeName: tag, tagName: tag, attrs: [], namespaceURI: HTML_NAMESPACE, childNodes: [], parentNode: null });
+
+/** document.createElement(tag). A fragment is an element without a place, whose children move out when it is added. */
+export function makeElement(page, tag, at) {
+  return Object.assign(describe(detachedNode(tag), null, page), { madeAt: at, offset: at });
+}
+
+/** Puts nodes into an element, in front of `before` or at the end. While a script runs, the end is where the script is. */
+export function insertNodes(page, parent, nodes, { first = false, loadedUpTo = Infinity } = {}) {
+  const list = parent.node.childNodes;
+  for (const node of nodes) {
+    if (node.parentNode) node.parentNode.childNodes = node.parentNode.childNodes.filter(n => n !== node);
+    node.parentNode = parent.node;
+  }
+  const kept = parent.node.childNodes === list ? list : parent.node.childNodes;
+  const later = kept.findIndex(n => (n.sourceCodeLocation?.startOffset ?? -1) > loadedUpTo && !page.byNode.get(n)?.madeAt);
+  kept.splice(first ? 0 : later < 0 ? kept.length : later, 0, ...nodes);
+  renumber(page);
+}
+export const textNodeOf = value => ({ nodeName: '#text', value, parentNode: null });
+
+export function removeChildren(page, element) {
+  for (const n of element.node.childNodes) n.parentNode = null;
+  element.node.childNodes = [];
+  renumber(page);
+}
+
+/** The nodes that this HTML gives inside `element`, and the handlers in it. */
+export function parseHtml(page, element, html, at) {
+  const nodes = parseFragment(element.node, html).childNodes, handlers = [];
+  const visitNew = (node, parent) => {
+    let e = parent;
+    if (node.tagName) {
+      e = Object.assign(describe(node, parent, page), { madeAt: at, offset: at });
+      if (['script', 'style', 'template', 'iframe'].includes(e.tag)) page.fail(at, `<${e.tag}> cannot be made by the program.`, 'Put it in the HTML.');
+      for (const [name, value] of e.attrs) {
+        if (/^\s*javascript:/i.test(value.replace(/[\t\n\r]/g, ''))) page.fail(at, 'javascript: links are not supported.', 'Use a <button onclick="..."> instead.');
+        if (/^on[a-z]/.test(name)) handlers.push({ element: e, event: name.slice(2), at, code: value, ast: parseJavaScript(value, () => at, page, true) });
+      }
+    }
+    for (const child of node.childNodes ?? []) visitNew(child, e);
+  };
+  for (const n of nodes) { visitNew(n, element); n.parentNode = null; }
+  return { nodes, handlers };
+}
+export const innerHtmlOf = element => serialize(element.node);
+
+/** element.id = 'x' and the like, kept in the same three places. A value of null removes it. */
+export function setAttributeOf(element, name, value) {
+  const { node, attrs } = element;
+  node.attrs = node.attrs.filter(a => a.name !== name);
+  attrs.delete(name);
+  if (value !== null) { node.attrs.push({ name, value }); attrs.set(name, value); }
+  if (name === 'id') element.id = value ?? '';
+  if (name === 'class') element.classes = (value ?? '').split(/[ \t\n\f\r]+/).filter(Boolean);
+}
+
+/** Brings the list of elements, their order and their parents up to date with the tree. */
+function renumber(page) {
+  page.elements.length = 0;
+  for (const e of page.byKey.values()) { e.hasChildElements = false; e.parent = e.node.parentNode && page.byNode.get(e.node.parentNode) || null; }
+  for (const e of page.byKey.values()) if (e.parent) e.parent.hasChildElements = true;
+  const visitAll = node => {
+    const e = page.byNode.get(node);
+    if (e) { e.order = page.elements.length; page.elements.push(e); }
+    for (const child of node.childNodes ?? []) visitAll(child);
+  };
+  visitAll(page.document);
+}
+export const isInPage = (page, element) => page.elements[element.order] === element;
