@@ -1,0 +1,32 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><style>
+body{font:18px sans-serif;margin:20px}
+button{font:18px sans-serif;margin:3px;color:#111;background:#eee;border:2px solid #555;width:110px;height:40px}
+button:disabled{color:#999}
+#box{display:inline-block;width:60px;height:30px;background:#ddd}
+#box.on{background:#c33}
+</style></head><body>
+<p><button id="mark">mark</button> <span id="box"></span> <span id="state"></span></p>
+<p><button id="peek">peek</button> <span id="secret" hidden>secret</span></p>
+<p><button id="lock">lock</button> <button id="go">go</button> <span id="went"></span></p>
+<p><button id="big">big</button> <span id="num"></span></p>
+<p><button id="half">half</button> <span id="cmp"></span></p>
+<script>
+let mark = false, peek = false, lock = false, went = false, big = false, half = false;
+const $ = id => document.getElementById(id);
+function render() {
+  $('box').classList.toggle('on', mark);
+  $('state').textContent = mark ? 'on' : 'off';
+  $('secret').hidden = !peek;
+  $('go').disabled = lock;
+  $('went').textContent = went ? 'went' : 'stayed';
+  $('num').textContent = big ? 1234567 : 4;
+  $('cmp').textContent = (half ? 0.3 : 1) < 0.5 ? 'under' : 'over';
+}
+$('mark').onclick = () => { mark = !mark; render(); };
+$('peek').onclick = () => { peek = !peek; render(); };
+$('lock').onclick = () => { lock = !lock; render(); };
+$('go').onclick = () => { went = !went; render(); };
+$('big').onclick = () => { big = !big; render(); };
+$('half').onclick = () => { half = !half; render(); };
+render();
+</script></body></html>

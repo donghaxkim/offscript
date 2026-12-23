@@ -1,0 +1,7 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><style>body{font:20px sans-serif}#n.hot{color:#c00}</style></head><body>
+<p id="n">0</p><button id="hot">hot</button>
+<script>
+let n = 0, hot = false;
+setInterval(() => { n++; document.getElementById('n').textContent = Math.min(n, 100); }, 250);
+document.getElementById('hot').onclick = () => { hot = !hot; document.getElementById('n').classList.toggle('hot', hot); };
+</script></body></html>

@@ -1,0 +1,10 @@
+<!DOCTYPE html><html><head><meta charset=utf-8><style>body{font:20px sans-serif}
+i[popover]{display:none!important}
+@property --n{syntax:"<integer>";inherits:true;initial-value:0}
+body{animation:count 25s steps(100,end) forwards}
+@keyframes count{to{--n:100}}
+[data-t=n]::after{counter-reset:v var(--n);content:counter(v)}
+body:has(#p:popover-open) #n{color:#c00}
+</style></head><body>
+<p id="n"><o-t data-t="n"></o-t></p><button id="hot" popovertarget="p">hot</button>
+<i popover="manual" id="p"></i></body></html>
