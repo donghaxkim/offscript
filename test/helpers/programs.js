@@ -59,6 +59,7 @@ class Writer {
       () => `(${this.bool(d - 1)} ? ${n()} : ${n()})`,
       () => this.item('nums', d) ?? n(),
       () => this.item('nums', d) ?? n(),
+      () => `${this.pick(['TABLE', 'grid'])}[${this.index({ size: 3 }, d)}][${this.index({ size: 3 }, d)}]`,
       () => this.call('num', d) ?? n(),
       () => `(${n()} || ${n()})`,
       () => `(${n()} && ${n()})`,
@@ -131,7 +132,7 @@ class Writer {
   /** Returns true when nothing after it can run. */
   statement() {
     const nested = this.depth < 5;
-    const kind = this.pick(['set', 'set', 'set', 'add', 'item', 'item', 'if', 'if', 'loop', 'loop', 'local', 'local', 'call', 'exit', 'swap', 'array', 'maybe', 'short', 'inner']);
+    const kind = this.pick(['set', 'set', 'set', 'add', 'item', 'item', 'if', 'if', 'loop', 'loop', 'local', 'local', 'call', 'exit', 'swap', 'array', 'maybe', 'short', 'inner', 'grid']);
     switch (kind) {
       case 'set': {
         const v = this.find(this.pick(['num', 'num', 'bool', 'str']), true);
@@ -199,6 +200,17 @@ class Writer {
           () => `${name} = [${Array.from({ length: size }, () => this.int(0, 9)).join(', ')}];`,
           () => `${name}.fill(${this.int(0, 3)});`,
           () => `if (${this.bool(1)}) ${name} = Array(${size}).fill(${this.small(this.num(1))});`,
+        ));
+        return false;
+      }
+      case 'grid': {
+        const at = () => this.index({ size: 3 }, 1);
+        this.line(this.one(
+          () => `grid[${at()}][${at()}] = ${this.small(this.num(1))};`,
+          () => `grid[${at()}][${at()}] = ${this.small(this.num(1))};`,
+          () => `grid[${at()}] = [${this.int(0, 9)}, ${this.int(0, 9)}, ${this.int(0, 9)}];`,
+          () => `grid = grid.map(row => row.map(x => (x + ${this.int(0, 3)}) % 9));`,
+          () => `for (const row of grid) row[${at()}] = ${this.int(0, 5)};`,
         ));
         return false;
       }
@@ -284,6 +296,7 @@ export function randomProgram(seed) {
 
   w.line(w.chance(0.5) ? 'const $ = id => document.getElementById(id);' : 'function $(id) { return document.getElementById(id); }');
   w.line('const TABLE = [[1, 2, 3], [4, 0, -1], [7, 7, 2]];');
+  w.line('let grid = [[1, 0, 2], [0, 5, 0], [3, 0, 4]];');
   w.line(`const LIMITS = [${w.int(1, 9)}, ${w.int(1, 9)}, ${w.int(-5, 9)}];`);
   w.vars.push({ name: 'LIMITS', type: 'nums', fixed: true, size: 3 });
   for (let i = 0; i < w.int(1, 3); i++) { const name = w.name('count'); w.line(`let ${name} = ${w.int(0, 5)};`); w.vars.push({ name, type: 'num' }); }
@@ -326,6 +339,7 @@ export function randomProgram(seed) {
   w.budget = 2;
   w.block('function render() {', () => {
     for (let i = 0; i < outputs; i++) w.line(`$('out${i}').textContent = ${w.shown()};`);
+    if (w.chance(0.3)) w.line("$('out0').textContent = grid.map(row => row.join('')).join('/');");
     if (w.chance(0.3)) w.line(`if (${w.bool(1)}) return;`);
     for (let i = 0; i < w.int(0, 3); i++) show();
     if (cells) {
@@ -368,10 +382,18 @@ export function randomProgram(seed) {
     listeners.push(i);
   }
   if (cells) {
+    w.line('const others = [];');
+    html.push('<button id="others">all</button>');
+    w.line("$('others').onclick = () => { others.forEach(f => f()); };");
     for (let i = 0; i < cells; i++) html.push(`<button class="cell"></button>`);
     w.block(`document.querySelectorAll('.cell').forEach((cell, i) => {`, () => {
+      // Every button can have variables of its own, which its handler, or another one, may change.
+      const own = w.chance(0.4), shared = own && w.chance(0.5);
+      if (own) w.line(`let own = ${w.pick(['0', 'i', 'i * 2'])};`);
+      if (shared) w.line('others.push(() => { own = (own + 1) % 10; });');
       w.block(`cell.addEventListener('click', () => {`, () => {
         w.vars = [...w.vars, { name: 'i', type: 'num', fixed: true, below: cells }];
+        if (own) w.vars = [...w.vars, { name: 'own', type: 'num', fixed: shared || w.chance(0.3) }];
         body();
         if (w.chance(0.3)) w.line(`cell.classList.${w.pick(['toggle', 'add'])}('hit');`);
         if (w.chance(0.2)) w.line('cell.disabled = true;');

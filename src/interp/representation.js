@@ -61,16 +61,7 @@ export class CellRepresentation extends Representation {
   }
   encode(original) {
     const { vm, cell } = this, out = new Map();
-    let value = vm.asString(original);
-    if (value.k === 'mixed') {
-      value = vm.resolve(value);
-      const outside = value.k === 'mixed' && value.alternatives.find(x => x.outside);
-      if (outside) {
-        vm.checkInside(outside, cell.at, `\`${cell.name}\``);
-        const rest = value.alternatives.filter(x => x !== outside);
-        value = rest.length === 1 ? rest[0].value : mixed(rest);
-      }
-    }
+    const value = vm.inside(vm.asString(original), cell.at, `\`${cell.name}\``);
     const list = value.k === 'mixed' ? value.alternatives : [{ when: vm.one, value }];
     for (const x of list) {
       if (x.value.k === 'text') vm.fail(cell.at, `\`${cell.name}\` would have to remember text built from a changing number.`, 'Remember the number instead, and build the text where you set textContent.');

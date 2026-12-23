@@ -207,6 +207,16 @@ export class Interpreter extends Machine {
     });
   }
 
+  /** Takes "outside the array" out of a value that is about to be used in a way where undefined would fail. */
+  inside(value, node, what = 'this') {
+    const v = this.resolve(value);
+    const outside = v.k === 'mixed' && v.alternatives.find(x => x.outside);
+    if (!outside) return v;
+    this.checkInside(outside, node, what);
+    const rest = v.alternatives.filter(x => x !== outside);
+    return rest.length === 1 ? rest[0].value : mixed(rest);
+  }
+
   /** A graph node for a number. true/false count as 1/0, as in JavaScript. */
   toNumber(value, node, what = 'a calculation') {
     const v = this.resolve(value);
@@ -433,7 +443,7 @@ export class Interpreter extends Machine {
         return;
       }
       case 'ArrayPattern': {
-        const list = this.resolve(value);
+        const list = this.inside(value, node);
         const choices = list.k === 'mixed' ? list.alternatives.map(x => [x.when, this.itemsOf(x.value, node)]) : [[this.one, this.itemsOf(list, node)]];
         const pick = i => choices.reduce((rest, [when, items]) => this.merge(when, items[i] ?? UNDEFINED, rest), UNSET);
         pattern.elements.forEach((element, i) => {
@@ -467,7 +477,7 @@ export class Interpreter extends Machine {
 
   /** The values in an array, a list of elements, or a fixed string. */
   itemsOf(value, node) {
-    const v = this.asString(value);
+    const v = this.asString(this.inside(value, node));
     if (v.k === 'array') return v.items.map(cell => this.read(cell));
     if (v.k === 'str' && isConst(v.node)) return [...this.strings[v.node.value]].map(s => this.string(s));
     this.fail(node, `\`${this.code(node)}\` is ${describe(v)}, not an array.`, 'Use an array here.');
@@ -497,7 +507,7 @@ export class Interpreter extends Machine {
 
   runForOf(node, scope) {
     if (node.await) this.fail(node, '`for await` is not supported.', 'Use an ordinary loop.');
-    const source = this.asString(this.evaluate(node.right, scope));
+    const source = this.asString(this.inside(this.evaluate(node.right, scope), node.right));
     // Usually one array. After `if (x) list = [...]` there are two, which works when they are equally long.
     const choices = source.k === 'mixed' ? source.alternatives : [{ when: this.one, value: source }];
     const lists = choices.map(x => (x.value.k === 'array' ? x.value.items : this.itemsOf(x.value, node.right).map(value => ({ value }))));

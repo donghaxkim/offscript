@@ -85,6 +85,7 @@ class Analysis extends Interpreter {
     if (this.lateErrors.length) throw this.lateErrors[0];
     this.loading = false;
     this.loadChecks = this.checks;
+    this.loadCells = this.reachableCells();
     for (const cell of [...this.loadCells, ...this.slots.values()]) {
       cell.loadValue = cell.value;
       cell.loadedAt = cell.lastWrite;
@@ -98,6 +99,27 @@ class Analysis extends Interpreter {
     }
     for (const [element, lists] of this.listeners) if (lists.change.length) control(this, element, element.offset);
     this.groups = groupListeners(this);
+  }
+
+  /** The variables and array items that a handler can still get at. Locals of finished functions are gone. */
+  reachableCells() {
+    const cells = new Set(), seen = new Set();
+    const visitScope = scope => {
+      for (; scope && !seen.has(scope); scope = scope.parent) {
+        seen.add(scope);
+        for (const cell of scope.cells.values()) visitCell(cell);
+      }
+    };
+    const visitCell = cell => { if (!cells.has(cell)) { cells.add(cell); visitValue(cell.value); } };
+    const visitValue = value => {
+      if (value.k === 'mixed') for (const x of value.alternatives) visitValue(x.value);
+      else if (value.k === 'function') visitScope(value.scope);
+      else if (value.k === 'array') for (const item of value.items) visitCell(item);
+    };
+    visitScope(this.globals);
+    for (const { click, change } of this.listeners.values()) for (const x of [...click, ...change]) visitValue(x.value);
+    for (const timer of this.timers) visitValue(timer.value);
+    return [...cells];
   }
 
   // ---------------------------------------------------------------- 2. handlers
@@ -227,7 +249,7 @@ class Analysis extends Interpreter {
       // The handler may only fail with the values the program starts with. Whatever it changed so far can change,
       // so look again with those unknown.
       if (error instanceof CompileError) {
-        for (const b of this.branches.slice(depth)) for (const cell of b.log.keys()) if (!cell.freshness && !isText(cell) && !this.derived.has(cell)) this.representation(cell);
+        for (const b of this.branches.slice(depth)) for (const cell of b.log.keys()) if (cell.loadValue && !isText(cell) && !this.derived.has(cell)) this.representation(cell);
       }
       throw error;
     } });
@@ -277,7 +299,14 @@ class Analysis extends Interpreter {
   }
 
   /** list[i] = [0, 0] puts the new array in one place, although it may be any place. */
-  neverBoth(a, b) { const d = this.decideUnder([[a, 1]], b); return d === 0 || d === 'never'; }
+  neverBoth(a, b, before = [], depth = 8) {
+    const d = this.decideUnder([...before, [a, 1]], b, 2);
+    if (d === 0 || d === 'never') return true;
+    if (d === 1 || a.op !== 'sel' || !depth) return false;
+    // "c ? p : q" is true: look at both ways this can happen.
+    const [c, p, q] = a.args;
+    return this.neverBoth(p, b, [...before, [c, 1]], depth - 1) && this.neverBoth(q, b, [...before, [c, 0]], depth - 1);
+  }
 
   // ---------------------------------------------------------------- 3. which parts of the page are always fresh?
 

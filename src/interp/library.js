@@ -22,15 +22,12 @@ function nameOf(vm, key) {
 }
 
 export function readMember(vm, object, key, node) {
-  const o = vm.resolve(object);
+  const o = vm.inside(object, node.object);
   if (o.k !== 'mixed') return readOne(vm, o, key, node);
   const merged = nameOf(vm, key) === null && mergedArray(vm, o);
   if (merged) return readIndex(vm, merged, merged.items, key, node);
   let result = UNSET;
-  for (const x of o.alternatives) {
-    if (x.outside) { vm.checkInside(x, node.object, 'this'); continue; }
-    result = vm.merge(x.when, readOne(vm, x.value, key, node), result);
-  }
+  for (const x of o.alternatives) result = vm.merge(x.when, readOne(vm, x.value, key, node), result);
   return result;
 }
 
@@ -142,10 +139,7 @@ const canGrow = (vm, array) => !array.isList && array.branch === vm.branches.at(
 const failGrow = (vm, node) => vm.fail(node, 'This changes the length of an array, which must stay fixed.', 'Make the array full-size at the start, and count in a variable how much of it is used.');
 
 export function writeMember(vm, object, key, value, target, node) {
-  vm.each(object, (o, alternative) => {
-    if (alternative?.outside) { vm.checkInside(alternative, target.object, 'this'); return; }
-    writeOne(vm, o, key, value, target, node);
-  });
+  vm.each(vm.inside(object, target.object), o => { writeOne(vm, o, key, value, target, node); });
 }
 
 function writeOne(vm, object, key, value, target, node) {
@@ -445,11 +439,10 @@ function mergedArray(vm, value) {
 }
 
 export function callMethod(vm, { object, key }, node, scope, args) {
-  const whole = vm.resolve(object), method = nameOf(vm, key);
+  const whole = vm.inside(object, node.callee.object), method = nameOf(vm, key);
   const merged = whole.k === 'mixed' && ONLY_READS.has(method) && mergedArray(vm, whole);
   if (merged) return arrayMethod(vm, merged, method, args, node, whole);
-  return vm.each(object, (o, alternative) => {
-    if (alternative?.outside) { vm.checkInside(alternative, node.callee.object, 'this'); return UNSET; }
+  return vm.each(whole, o => {
     const name = nameOf(vm, key);
     switch (o.k) {
       case 'array': return arrayMethod(vm, o, name, args, node);

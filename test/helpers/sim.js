@@ -122,7 +122,7 @@ fits: selector => matches(e, parseSelector(selector, m => { throw new Error(m); 
   for (const type of ['click', 'change']) {
     Object.defineProperty(element, `on${type}`, { set(f) {
       const old = listeners.find(l => l.property && l.type === type);
-      if (old) old.f = f; else listeners.push({ type, f, property: true });
+      if (f === null) { if (old) listeners.splice(listeners.indexOf(old), 1); } else if (old) old.f = f; else listeners.push({ type, f, property: true });
     } });
   }
   Object.defineProperty(element, 'hidden', flag(e.attrs.has('hidden')));

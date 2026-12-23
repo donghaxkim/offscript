@@ -130,7 +130,7 @@ export class Machine {
   range(n) { this.budget = 400; return this.#range(n, 8); }
 
   /** 0, 1, or undefined when both are still possible here. */
-  decide(n) { this.budget = 400; return this.#decide(n, 8); }
+  decide(n, effort = 1) { this.budget = 400 * effort; return this.#decide(n, 8 * effort); }
 
   #decide(n, depth) {
     if (isConst(n)) return n.value ? 1 : 0;
@@ -259,11 +259,11 @@ export class Machine {
   }
 
   /** Would `n` be certain if all of these conditions held? Used after the whole program is known. */
-  decideUnder(conditions, n) {
+  decideUnder(conditions, n, effort) {
     const undo = [];
     for (const [condition, truth] of conditions) { this.budget = 400; this.#assume(condition, truth, undo); }
     this.#conclude(undo);
-    const answer = conditions.some(([c, truth]) => isConst(c) && Boolean(c.value) !== Boolean(truth)) ? 'never' : this.decide(n);
+    const answer = conditions.some(([c, truth]) => isConst(c) && Boolean(c.value) !== Boolean(truth)) ? 'never' : this.decide(n, effort);
     this.#forget(undo);
     return answer;
   }
