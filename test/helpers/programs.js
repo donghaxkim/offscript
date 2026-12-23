@@ -18,6 +18,7 @@ class Writer {
     this.inLoop = false;
     this.returns = null;            // type the current function returns, 'void', or null when return is not allowed
     this.budget = 0;
+    this.objects = [];              // { path, keys: { name: type } }: objects of the program
     this.effects = true;            // may this code call functions that change things?
   }
   chance(p) { return this.next() < p; }
@@ -66,8 +67,25 @@ class Writer {
       () => `Number(${this.bool(d - 1)})`,
       () => { const a = this.find('nums'); return a ? `${a.name}.${this.pick([`indexOf(${n()})`, 'length', `reduce((sum, x) => sum + x, 0)`, `findIndex(x => x > ${n()})`])}` : n(); },
       () => { const w = this.find('maybe'); return w ? `(${w.name} === null ? ${n()} : ${w.name} + 1)` : n(); },
+      () => this.property('num', d) ?? n(),
+      () => this.property('num', d) ?? n(),
+      () => this.objects.length ? this.pick([
+        () => `Object.values(HAND).reduce((sum, x) => sum + x, ${n()})`, () => `Object.keys(state).length`,
+        () => `(items.find(x => x.n > ${n()})?.n ?? ${n()})`, () => `items.filter(x => x.id < ${this.int(0, 3)}).length`,
+        () => `OPS[${this.key(d)}](${n()}, ${n()})`, () => `(({ n = 4, w }) => n + w.length)(items[${this.index({ size: 3 }, d)}])`,
+      ])() : n(),
     );
   }
+  /** state.n, items[i].on, HAND['a'] ... */
+  property(type, d) {
+    if (!this.objects.length) return null;
+    const at = this.pick(['state', 'state.deep', `items[${this.index({ size: 3 }, d)}]`, 'current']);
+    if (type === 'num' && this.chance(0.3)) return `HAND[${this.key(d)}]`;
+    if (type === 'num' && this.chance(0.1)) return `(current${this.pick(['?.n', '?.deep?.n', "?.['n']"])} ?? ${this.num(0)})`;
+    const name = { num: 'n', bool: 'on', str: 'w' }[type];
+    return at === 'current' ? `(current ?? state).${name}` : this.chance(0.2) ? `${at}['${name}']` : `${at}.${name}`;
+  }
+  key(d) { return this.pick([() => `key`, () => `'${this.pick(['a', 'b', 'c'])}'`, () => `(${this.bool(d - 1)} ? 'a' : 'c')`])(); }
   modulo(a, n) { return `(${a} % ${n})`; }
   bool(d = 2) {
     const v = this.find('bool');
@@ -87,6 +105,9 @@ class Writer {
       () => { const a = this.find('nums'); return a ? `${a.name}.${this.pick(['some', 'every'])}(x => x ${this.pick(['<', '>', '==='])} ${this.num(d - 1)})` : b(); },
       () => { const a = this.find('strs'); return a ? `${a.name}.includes(${this.str(d - 1)})` : b(); },
       () => { const w = this.find('maybe'); return w ? `${w.name} ${this.pick(['===', '!==', '=='])} null` : b(); },
+      () => this.property('bool', d) ?? b(),
+      () => (this.objects.length ? this.pick([`current === items[${this.index({ size: 3 }, d)}]`, 'current === null', 'items.some(x => x.on)', `key === ${this.key(d)}`, "HAND['z'] === undefined", 'HAND.hasOwnProperty(key)']) : b()),
+      () => (this.objects.length ? `$('out0').classList.contains('${this.pick(['big', 'done', 'cold'])}')` : b()),
     );
   }
   str(d = 2) {
@@ -97,6 +118,8 @@ class Writer {
       () => `(${this.str(d - 1)} || ${this.str(d - 1)})`,
       () => this.item('strs', d) ?? this.str(d - 1),
       () => this.call('str', d) ?? this.str(d - 1),
+      () => this.property('str', d) ?? this.str(d - 1),
+      () => (this.objects.length ? this.pick([`Object.keys(HAND)[${this.index({ size: 3 }, d)}]`, `${this.str(d - 1)}.${this.pick(['toUpperCase()', 'trim()', "replace('d', 'x')", 'toLowerCase()'])}`]) : this.str(d - 1)),
     );
   }
   text(s) { return s.includes("'") ? JSON.stringify(s) : `'${s}'`; }
@@ -109,6 +132,11 @@ class Writer {
       () => `(${this.bool(1)} ? ${this.num(1)} : ${this.str(1)})`,
       () => { const w = this.find('maybe'); return w ? this.pick([w.name, `\`\${${w.name}}\``]) : this.num(d); },
       () => { const a = this.find('nums'); return a ? `${a.name}.join(${this.pick(["'-'", "''", ''])})` : this.num(d); },
+      () => `(${this.num(d)} / ${this.pick([2, 4, 8, 10, 100, 1000, 20])})${this.pick(['', '.toFixed(2)', '.toFixed(1)', '.toFixed(3)'])}`,
+      () => `(${this.num(1)} * ${this.pick([1.15, 0.35, 2.675, 0.1, 19.99, 0.005])}${this.pick(['', ` + ${this.num(1)} * 1.5`, ' / 3', ' - 0.045'])}).toFixed(${this.int(0, 3)})`,
+      () => `String(${this.num(1)}).padStart(${this.int(1, 5)}, '${this.pick(['0', ' ', 'ab'])}')`,
+      () => `\`${'$'}{${this.num(1)}}\`.padEnd(4, '.') + (${this.num(1)}).toString().padStart(2, '0')`,
+      () => (this.objects.length ? this.pick(["items.map(x => `${x.id}${x.w}${x.n}`).join()", 'Object.entries(HAND).map(([k, v]) => k + v).join()', '`${current?.w} ${current?.n}`']) : this.num(d)),
     );
   }
   index(array, d) {
@@ -132,7 +160,7 @@ class Writer {
   /** Returns true when nothing after it can run. */
   statement() {
     const nested = this.depth < 5;
-    const kind = this.pick(['set', 'set', 'set', 'add', 'item', 'item', 'if', 'if', 'loop', 'loop', 'local', 'local', 'call', 'exit', 'swap', 'array', 'maybe', 'short', 'inner', 'grid']);
+    const kind = this.pick(['set', 'set', 'set', 'add', 'item', 'item', 'if', 'if', 'loop', 'loop', 'local', 'local', 'call', 'exit', 'swap', 'array', 'maybe', 'short', 'inner', 'grid', 'switch', 'object', 'object', 'object', 'page']);
     switch (kind) {
       case 'set': {
         const v = this.find(this.pick(['num', 'num', 'bool', 'str']), true);
@@ -211,6 +239,59 @@ class Writer {
           () => `grid[${at()}] = [${this.int(0, 9)}, ${this.int(0, 9)}, ${this.int(0, 9)}];`,
           () => `grid = grid.map(row => row.map(x => (x + ${this.int(0, 3)}) % 9));`,
           () => `for (const row of grid) row[${at()}] = ${this.int(0, 5)};`,
+        ));
+        return false;
+      }
+      case 'switch': {
+        if (!nested || this.depth > 3) return false;
+        const type = this.pick(['num', 'num', 'str']), returns = this.returns;
+        this.block(`switch (${type === 'num' ? `Math.abs(${this.num(1)}) % 4` : this.str(1)}) {`, () => {
+          const cases = this.int(2, 4), middle = this.chance(0.7) ? this.int(0, cases) : -1;
+          for (let i = 0; i <= cases; i++) {
+            const test = i === middle ? 'default:' : `case ${type === 'num' ? i : this.text(WORDS[i])}:`;
+            if (this.chance(0.2)) { this.line(test); continue; }
+            this.block(`${test} {`, () => this.scoped(() => {
+              this.statements(this.int(1, 2));
+              if (this.chance(0.2)) this.line(`if (${this.bool(1)}) break;`);
+              if (this.chance(0.7)) this.line(this.inLoop && this.chance(0.2) ? 'continue;' : returns === 'void' && this.chance(0.1) ? 'return;' : 'break;');
+            }));
+          }
+        });
+        return false;
+      }
+      case 'object': {
+        if (!this.objects.length || !this.effects) return false;
+        const type = this.pick(['num', 'num', 'bool', 'str']), name = { num: 'n', bool: 'on', str: 'w' }[type], i = () => this.index({ size: 3 }, 1);
+        const value = () => (type === 'num' ? this.small(this.num(1)) : this.value(type, 1));
+        this.line(this.one(
+          () => `${this.pick(['state', 'state.deep', `items[${i()}]`, '(current ?? state)'])}.${name} = ${value()};`,
+          () => `${this.pick(['state', 'state.deep', `items[${i()}]`, '(current ?? state)'])}.${name} = ${value()};`,
+          () => `HAND[${this.key(1)}] = ${this.small(this.num(1))};`,
+          () => `if (HAND[${this.key(1)}] < 40) HAND[${this.key(1)}]++;`,
+          () => `key = ${this.key(1)};`,
+          () => `current = ${this.pick(['null', `items[${i()}]`, `items.find(x => x.id === ${this.num(1)}) ?? null`])};`,
+          () => `state = { ...state, ${name}: ${value()} };`,
+          () => `state = { ...state, deep: { ...state.deep, ${name}: ${value()} } };`,
+          () => `Object.assign(state.deep, { ${name}: ${value()} });`,
+          () => 'state.bump();',
+          () => `for (const x of items) if (x.id !== ${this.num(0)}) x.${name} = ${value()};`,
+          () => `for (const k in HAND) HAND[k] = (HAND[k] + ${this.num(1)}) % 50;`,
+          () => { const [a, b] = [this.name('t'), this.name('t')]; this.declared?.add(a); this.declared?.add(b); return `const { ${name}: ${a}, id: ${b} = 7 } = ${this.pick(['state', `items[${i()}]`])}; if (${b} < 3) state.${name} = ${a};`; },
+        ));
+        return false;
+      }
+      case 'page': {
+        if (!this.objects.length || !this.effects) return false;
+        const e = "$('out0')", v = `(${this.bool(1)} ? `;
+        this.line(this.one(
+          () => `${e}.className = 'cold' + ${v}' big' : '');`,
+          () => `${e}.classList.add(${v}'big' : 'done'));`,
+          () => `${e}.classList.replace('big', 'cold');`,
+          () => `${e}.style.display = ${v}'none' : '');`,
+          () => `${e}.style.color = ${v}'red' : ${e}.style.display === 'none' ? 'blue' : '');`,
+          () => `${e}.nextElementSibling.classList.toggle('done');`,
+          () => `count1 = document.querySelectorAll('p.done').length;`,
+          () => `document.querySelectorAll('.big').forEach((x, i) => { x.classList.remove('big'); x.textContent = i; });`,
         ));
         return false;
       }
@@ -310,6 +391,15 @@ export function randomProgram(seed) {
     w.line(`${fixed ? 'const' : 'let'} ${name} = ${type === 'nums' && w.chance(0.3) ? `Array(${size}).fill(${w.int(0, 2)})` : `[${items.join(', ')}]`};`);
     w.vars.push({ name, type, size, renewable: !fixed });
   }
+  if (w.chance(0.6)) {
+    const some = () => `n: ${w.int(-2, 9)}, on: ${w.pick(['true', 'false'])}, w: ${w.text(w.pick(WORDS))}`;
+    w.line(`let state = { ${some()}, deep: { ${some()} }, bump() { this.n = (this.n + this.deep.n) % 90; if (this.on) this.deep.n++; if (this.deep.n > 50) this.deep.n = 0; } };`);
+    w.line(`${w.pick(['let', 'const'])} items = [${[0, 1, 2].map(id => `{ id: ${id}, ${some()} }`).join(', ')}];`);
+    w.line(`const HAND = { ${w.pick([['a', 'b', 'c'], ['c', 'a', 'b']]).map(k => `${k}: ${w.int(0, 9)}`).join(', ')} };`);
+    w.line(`let key = '${w.pick(['a', 'b', 'c'])}', current = ${w.pick(['null', 'items[1]'])};`);
+    w.line('const OPS = { a: (x, y) => x - y, b: Math.random ? (x, y) => x + y : null, c(x, y) { return x === y ? 1 : 2; } };'.replace('Math.random ? ', '').replace(' : null', ''));
+    w.objects.push('state');
+  }
   const globals = w.vars;
   if (usesRandom) w.block('function roll(n) {', () => w.line('return Math.floor(Math.random() * n);'));
   if (shuffles) {
@@ -404,8 +494,19 @@ export function randomProgram(seed) {
     w.block(`$('menu').addEventListener('change', () => {`, body, '});');
     if (w.chance(0.5)) w.block(`$('check').onchange = () => {`, body, '};');
   }
-  const timer = w.chance(0.2);
-  if (timer) w.block('setInterval(() => {', body, '}, 500);');
+  const timer = w.chance(0.3);
+  if (timer && w.chance(0.4)) w.block('setInterval(() => {', body, '}, 500);');
+  else if (timer) {
+    // A timer that buttons start and stop, in the ways people write it.
+    html.push('<button id="start">start</button><button id="stop">stop</button>');
+    const style = w.int(0, 3), start = 'clock = setInterval(tick, 500);';
+    w.line(style === 3 ? 'let clock = 0, runs = false;' : 'let clock = null;');
+    w.block('function tick() {', () => { body(); if (w.chance(0.3)) w.line(`if (${w.bool(1)}) { clearInterval(clock); ${style === 3 ? 'runs = false;' : 'clock = null;'} }`); });
+    w.line(["$('start').onclick = () => { if (clock) return; " + start + ' };', "$('start').onclick = () => { clearInterval(clock); " + start + ' };',
+      "$('start').onclick = () => { if (clock) { clearInterval(clock); clock = null; } else " + start + ' render(); };',
+      "$('start').onclick = () => { if (!runs) { runs = true; " + start + ' } };'][style]);
+    w.line(`$('stop').onclick = () => { clearInterval(clock); ${style === 3 ? 'runs = false;' : style === 1 ? '' : 'clock = null;'} ${w.chance(0.5) ? 'render();' : ''} };`);
+  }
   if (w.chance(0.85)) w.line('render();');
 
   html.push('<script>', ...w.lines, '</script>', '</body>');

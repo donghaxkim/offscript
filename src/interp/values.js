@@ -77,7 +77,7 @@ export function describe(value) {
     case 'timer': return 'a timer';
     case 'element': return 'an element';
     case 'function': case 'native': return 'a function';
-    case 'mixed': return value.alternatives.map(x => describe(x.value)).join(' or ');
+    case 'mixed': return [...new Set(value.alternatives.map(x => describe(x.value)))].join(' or ');
     default: return 'something that cannot be used as a value';
   }
 }

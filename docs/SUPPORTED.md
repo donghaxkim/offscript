@@ -19,8 +19,8 @@ The short version, for deciding whether your app fits:
 
 1. One HTML file, with the JavaScript and the CSS inside it.
 2. Every element the app will ever show is already in the HTML. The program shows, hides and fills elements. It does not create them.
-3. People use it with buttons, checkboxes, radio buttons and dropdowns. They do not type.
-4. It remembers whole numbers, true/false, and texts you wrote in the source.
+3. People use it with buttons, checkboxes, radio buttons and dropdowns. They do not type, and there are no sliders. What people click is a `<button>`, not a `<div>` or `<li>`.
+4. It remembers whole numbers, true/false, and texts you wrote in the source, in variables, arrays and objects. Arrays keep their length and objects keep their keys.
 5. It can start again from zero when the page is reloaded.
 
 Most snippets below are single statements. They are meant to stand in this page, in place of `/* top */` or `/* click */`:
@@ -63,6 +63,9 @@ Inside a click handler:
 | Texts written in the source | `word = n > 4 ? 'high' : 'low'; $('out').textContent = word;` |
 | `null` and `undefined` as "nothing yet" | `if (first === null) first = n; else first = null; $('out').textContent = first ?? 'none';` |
 | Fractions during a calculation | `const third = n / 3; $('out').textContent = Math.round(third * 10);` |
+| Money and other numbers with 0 to 3 digits behind the point | `$('out').textContent = '$' + (n * 2.75).toFixed(2);` |
+| Fractions with a known end: a whole number divided by 2, 4, 5, 8, 10, 100 or 1000 | `$('out').textContent = Math.round(n * 1.37 * 10) / 10;` |
+| Zeros in front | `` $('out').textContent = `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; `` |
 | Text made of numbers and words, to show | `` $('out').textContent = `${n} points, ${word}`; `` |
 
 At the top of the script:
@@ -70,6 +73,11 @@ At the top of the script:
 <!-- check: top -->
 | What | Works |
 |---|---|
+| Objects with a fixed set of keys | `const state = { score: 0, player: { name: 'Ann' } }; tabs[0].onclick = () => { state.score++; $('note').textContent = state.player.name + state.score; };` |
+| Arrays of objects | `const items = [{ name: 'tea', price: 3 }, { name: 'cake', price: 5 }]; let at = 0; tabs[0].onclick = () => { at = 1 - at; const { name, price } = items[at]; $('note').textContent = name + price; };` |
+| A new object in place of the old one | `let game = { round: 0, over: false }; tabs[0].onclick = () => { game = { ...game, round: game.round + 1 }; $('note').textContent = game.round; };` |
+| A table looked up by name | `const PRICES = { easy: 5, hard: 9 }; tabs[0].onclick = () => { $('note').textContent = PRICES[word]; };` |
+| Functions in an object, with `this` | `const counter = { n: 0, add(by) { this.n += by; } }; tabs[0].onclick = () => { counter.add(2); $('note').textContent = counter.n; };` |
 | Arrays of a fixed length | `const scores = [0, 0, 0]; tabs.forEach((tab, i) => { tab.onclick = () => { scores[i]++; tab.textContent = scores[i]; }; });` |
 | Arrays in arrays | `const grid = [[0, 0], [0, 0]]; tabs[0].onclick = () => { grid[1][0]++; $('note').textContent = grid[1].join(' '); };` |
 | Larger arrays without typing them out | `const cells = Array(64).fill(0); const rows = Array.from({ length: 3 }, () => [0, 0, 0]);` |
@@ -84,9 +92,12 @@ A text can be stored and compared if the compiler can list everything it can be,
 |---|---|
 | `if`, `else`, `?:` | `if (n > 5) n = 0; else n++; $('out').textContent = n > 2 ? 'more' : 'less';` |
 | `for`, `for...of`, `break`, `continue` | `let sum = 0; for (const x of list) { if (x === n) continue; if (x > 8) break; sum += x; } $('out').textContent = sum;` |
+| `switch` | `switch (word) { case 'easy': n = 1; break; default: n = 2; } $('out').textContent = n;` |
+| `for...in` on an object with fixed keys | `const prices = { tea: 3, cake: 5 }; let total = n; for (const name in prices) total += prices[name]; $('out').textContent = total;` |
+| Labels on loops | `let found = -1; outer: for (const x of list) for (const y of list) if (x * y === n) { found = x; break outer; } $('out').textContent = found;` |
 | `while` and `do` when the end can be seen | `let i = 0, sum = 0; while (i < 4) { sum += list[i]; i++; } $('out').textContent = sum;` |
 | Functions, arrow functions, defaults, early `return` | `const kind = (x, limit = 5) => { if (x < limit) return 'small'; return 'big'; }; $('out').textContent = kind(n);` |
-| Swapping and taking arrays apart | `[list[0], list[1]] = [list[1], list[0]]; $('out').textContent = list.join();` |
+| Swapping, and taking arrays and objects apart | `[list[0], list[1]] = [list[1], list[0]]; const { length } = list; $('out').textContent = list.join() + length;` |
 | Spread | `const all = [...COLOURS, 'black']; $('out').textContent = all[n % 4];` |
 
 `let`, `const` and `var` all work. Functions may use variables of the function around them.
@@ -97,7 +108,7 @@ A text can be stored and compared if the compiler can list everything it can be,
 |---|---|
 | Calculating | `+` `-` `*` `/` `%`, `++`, `--`, and `**` between fixed numbers |
 | Comparing | `<` `<=` `>` `>=` `===` `!==`, and `==` `!=` when both sides have the same type |
-| Combining | `&&` `\|\|` `!` `??` `?:` |
+| Combining | `&&` `\|\|` `!` `??` `?:` `?.` |
 | Assigning | `=` `+=` `-=` `*=` `/=` `%=` `&&=` `\|\|=` `??=` |
 
 ### Ready-made functions
@@ -106,8 +117,12 @@ A text can be stored and compared if the compiler can list everything it can be,
 |---|---|
 | `Math` | `floor` `ceil` `trunc` `round` `abs` `min` `max` `random` |
 | Arrays | index, `length`, `forEach` `map` `some` `every` `find` `findIndex` `reduce` `includes` `indexOf` `join` `slice` `concat` `fill`; `filter` when the length of the result is known; `push` while the array is first being filled |
+| `Object` | `keys` `values` `entries` `assign`; `freeze` while the page loads; `hasOwnProperty` on an object |
+| Numbers | `toFixed` with 0 to 3 digits, `toString` |
+| Texts that can only be one of a few | `toUpperCase` `toLowerCase` `trim` `charAt` `at` `slice` `substring` `includes` `startsWith` `endsWith` `indexOf` `repeat` `replace` `length` |
+| Any text | `padStart` `padEnd` |
 | Making arrays | `Array(n).fill(x)`, `Array.from({ length: n }, f)`, `[...list]`, `'a,b'.split(',')` |
-| Converting | `Number` `parseInt` `String` `Boolean`, unary `+` |
+| Converting | `Number` `parseInt` `parseFloat` `String` `Boolean`, unary `+` |
 
 `Math.random()` starts from CSS `random()`, so each visit is different. In a browser without CSS `random()` it still runs, with the same series on every visit.
 
@@ -119,8 +134,12 @@ A text can be stored and compared if the compiler can list everything it can be,
 | By id | `const out = document.getElementById('out');` |
 | By a simple selector | `const inside = document.querySelector('#card > span');` |
 | Several at once | `const all = document.querySelectorAll('button.tab, [data-size="2"]');` |
+| By class or tag | `const same = document.getElementsByClassName('tab'); same[0].onclick = () => { n = same.length; };` |
+| From one element to another | `tabs[0].onclick = () => { tabs[0].nextElementSibling.classList.toggle('on'); tabs[0].closest('body').children[0].hidden = true; };` |
+| By a class that changes | `tabs.forEach(tab => { tab.onclick = () => { tab.classList.toggle('on'); $('note').textContent = document.querySelectorAll('.tab.on').length; }; });` |
+| The chosen radio button | `$('big').onchange = () => { $('note').textContent = document.querySelector('input[name="size"]:checked').id; };` |
 
-Simple selectors are: a tag, `#id`, `.class`, `[name=value]`, a space, `>` and `,`. Put the script after the elements it uses, at the end of `<body>`, or wait for `DOMContentLoaded` or `load`.
+Simple selectors are: a tag, `#id`, `.class`, `[name=value]`, `:checked`, `:first-child`, `:nth-child(2)`, `:not()` around one of these, a space, `>` and `,`. From element to element: `parentElement` `children` `firstElementChild` `lastElementChild` `nextElementSibling` `previousElementSibling` `closest` `matches` `querySelector` `querySelectorAll`. A list from `querySelectorAll` whose members change while the page runs has only `length` and `forEach`. Put the script after the elements it uses, at the end of `<body>`, or wait for `DOMContentLoaded` or `load`.
 
 ### Reacting to people
 
@@ -133,7 +152,10 @@ Simple selectors are: a tag, `#id`, `.class`, `[name=value]`, a space, `>` and `
 | A checkbox | `$('check').onchange = () => { $('note').hidden = !$('check').checked; };` |
 | Radio buttons | `$('big').addEventListener('change', () => { n = 8; }); $('small').addEventListener('change', () => { n = 2; });` |
 | A dropdown | `$('menu').onchange = () => { $('note').textContent = $('menu').value === 'b' ? 'second' : 'first'; };` |
-| One timer, 200 ms or slower | `setInterval(() => { n = (n + 1) % 60; $('note').textContent = n; }, 1000);` |
+| A timer, 200 ms or slower | `setInterval(() => { n = (n + 1) % 60; $('note').textContent = n; }, 1000);` |
+| Stopping it | `const timer = setInterval(() => { n++; if (n > 9) clearInterval(timer); }, 500); tabs[0].onclick = () => { clearInterval(timer); };` |
+
+A timer can also start in a handler, and there can be two timers. Both give a warning: see [Time](#time). On a checkbox, radio button or dropdown the event `input` works like `change`.
 
 `onclick="..."` and `onchange="..."` in the HTML work too. Buttons can be used by mouse, touch, Enter and Space.
 
@@ -146,8 +168,10 @@ Simple selectors are: a tag, `#id`, `.class`, `[name=value]`, a space, `>` and `
 | Showing and hiding | `$('card').hidden = n > 5;` |
 | Switching a button off | `$('other').disabled = n === 9;` |
 | Classes | `$('card').classList.toggle('big', n > 5); $('out').classList.add('seen'); $('out').classList.remove('new');` |
+| All classes at once | `$('note').className = 'badge ' + (n > 5 ? 'high' : 'low');` |
+| One style, when it can only have a few values | `$('note').style.display = n > 5 ? 'none' : 'block'; $('out').style.color = COLOURS[n % 3];` |
 
-Your own CSS decides what a class looks like. Transitions work.
+Your own CSS decides what a class looks like. Transitions work. `innerText` works for text without line breaks, and `innerHTML` for text without tags.
 
 ## What does not, and what to write instead
 
@@ -158,15 +182,15 @@ In the last column, code that ends in `;` is tested too.
 <!-- check: click -->
 | What | Refused | Write instead |
 |---|---|---|
-| Remembering a fraction | `n = n / 2;` | Round it: `n = Math.round(n / 2);` For money, count in cents. |
-| Showing a fraction | `$('out').textContent = n / 4;` | `$('out').textContent = Math.round(n / 4);` |
-| `toFixed` | `$('out').textContent = (n / 100).toFixed(2);` | Show the two parts: `` $('out').textContent = `${Math.trunc(n / 100)}.${n % 100 < 10 ? '0' : ''}${n % 100}`; `` This is for numbers from 0 up. |
-| `padStart` | `$('out').textContent = String(n).padStart(2, '0');` | `$('out').textContent = (n < 10 ? '0' : '') + n;` |
+| Remembering a fraction | `n = n / 2;` | Round it: `n = Math.round(n / 2);` For money, count in cents and divide where you show it: `$('out').textContent = (n / 100).toFixed(2);` |
+| Showing a fraction of any length | `$('out').textContent = n / 3;` | Say how many digits: `$('out').textContent = (n / 3).toFixed(2);` |
+| `toLocaleString` | `$('out').textContent = n.toLocaleString();` | The result depends on the browser. `$('out').textContent = n.toFixed(2);` |
 | Remembering a text with a changing number in it | `word = 'level ' + n;` | Keep the number, and build the text where you show it: `$('out').textContent = 'level ' + n;` |
-| Changing a text with its methods | `word = word.toUpperCase();` | Write both texts: `word = n > 4 ? 'EASY' : 'HARD';` |
+| Changing a text that has a changing number in it | `$('out').textContent = ('level ' + n).toUpperCase();` | Change the fixed part only: `$('out').textContent = 'level '.toUpperCase() + n;` |
 | Comparing a number with a text by `==` | `if (n == '3') n = 0;` | `if (n === 3) n = 0;` |
 | Calculating with `null` | `n = first + 1;` | Check first: `if (first !== null) n = first + 1;` |
-| Objects | `const player = { x: 1, y: 2 };` | Separate variables: `let playerX = 1, playerY = 2;` For many of the same kind, use one array per property. |
+| Objects that get new keys | `const player = { x: 1 }; if (n > 2) player.y = 2;` | Give it all its keys from the start: `const player = { x: 1, y: 0 }; if (n > 2) player.y = 2;` |
+| Two variables that share an object made in a handler | `const row = [0, 0, 0, 0]; for (const x of list) row[0] += x; COLOURS[0] = row;` | Make things that last at the top, and change their values. |
 | Arrays that change length | `list.push(n);` | Make the array full-size at the start and keep a counter: `if (n < list.length) { list[n] = 1; n++; }` |
 | `pop` `shift` `unshift` `splice` | `list.pop();` | The same counter: `if (n > 0) n--;` |
 | `sort` | `list.sort();` | Two loops that swap: `for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) if (list[j] > list[j + 1]) [list[j], list[j + 1]] = [list[j + 1], list[j]];` |
@@ -179,47 +203,42 @@ In the last column, code that ends in `;` is tested too.
 | What | Refused | Write instead |
 |---|---|---|
 | Loops with no end in sight | `while (n > 1) n -= 2;` | A fixed number of rounds: `for (let i = 0; i < 20; i++) if (n > 1) n -= 2;` |
-| `switch` | `switch (n) { case 1: n = 5; }` | `if (n === 1) n = 5; else if (n === 2) n = 6;` |
-| `for...in` | `for (const i in list) n += list[i];` | `for (let i = 0; i < list.length; i++) n += list[i];` |
 | `try`, `throw` | `try { n++; } catch { n = 0; }` | Check before you act: `if (n < 9) n++;` |
-| Labels | `outer: for (const x of list) { if (x === n) break outer; }` | Put the loops in a function and use `return`. |
 | Classes | `class Player { }` | Variables and functions. |
 | Functions that call themselves | `const f = x => x > 0 ? f(x - 1) : 0; n = f(n);` | A loop with a fixed number of rounds. |
 | `async`, promises, generators | `const wait = async () => 1;` | A timer that counts ticks. |
 | Bit operators | `n = n \| 0;` | `n = Math.trunc(n);` |
-| `**` with changing numbers | `n = n ** 2;` | `n = n * n;` |
-| `?.` | `$('card')?.classList.add('on');` | Leave it out if the element exists: `$('card').classList.add('on');` |
+| `**` with changing numbers | `n = n ** 2;` | `n = n * n % 1000;` |
 | `typeof` | `if (typeof n === 'number') n++;` | Leave the check out. |
 | Regular expressions | `if (/ea/.test(word)) n++;` | Compare whole texts: `if (word === 'easy') n++;` |
 | Other `Math` functions | `n = Math.floor(Math.sqrt(n));` | A table of answers, if the numbers are small: `const ROOTS = [0, 1, 1, 1, 2, 2, 2, 2, 2, 3]; n = ROOTS[n % 10];` |
-| Changing `{ }` into variables | `const { length } = list;` | `const length = list.length;` |
 
 ### The page
 
 <!-- check: click -->
 | What | Refused | Write instead |
 |---|---|---|
-| `innerHTML` | `$('note').innerHTML = '<b>Hi</b>';` | Put both versions in the HTML and use `hidden`: `$('card').hidden = false;` |
-| `innerText` | `$('note').innerText = 'Hi';` | `$('note').textContent = 'Hi';` |
+| `innerHTML` with tags | `$('note').innerHTML = '<b>Hi</b>';` | Put both versions in the HTML and use `hidden`: `$('card').hidden = false;` |
 | Adding elements | `document.createElement('li');` | Put as many as you will ever need in the HTML, and hide the ones not in use. |
 | Removing elements | `$('note').remove();` | `$('note').hidden = true;` |
-| `style` | `$('note').style.color = 'red';` | A class: `$('note').classList.toggle('red', n > 5);` |
-| `className` | `$('note').className = 'red';` | `$('note').classList.add('red');` |
+| A style that can have many values | `$('note').style.width = n + '%';` | A few steps: `$('note').style.width = ['0%', '25%', '50%', '75%', '100%'][Math.min(4, Math.floor(n / 2))];` |
+| Unusual styles | `$('note').style.boxShadow = 'none';` | A class: `$('note').classList.toggle('flat', n > 5);` |
+| Reading `className` | `if ($('note').className === 'red') n++;` | `if ($('note').classList.contains('red')) n++;` |
 | Other attributes | `$('note').setAttribute('title', 'x');` | `hidden`, `disabled` or a class. |
 | Classes on `<body>` or `<html>` | `document.body.classList.toggle('dark');` | Put one `<div>` around everything: `$('card').classList.toggle('dark');` |
 | Text of an element that has elements in it | `$('card').textContent = 'New';` | Give the text its own `<span>`: `$('note').textContent = 'New';` |
 | Reading text back from the page | `n = Number($('out').textContent);` | Read the variable that you showed there. |
-| Setting a checkbox or dropdown | `$('check').checked = true;` | Set the starting value in the HTML. The program can only read it. |
+| Setting a checkbox or dropdown, also from a Reset button | `$('check').checked = true;` | Nothing: only the person can change it. If the program must change it too, use a button and a variable instead: `n = n ? 0 : 1; $('other').textContent = n ? 'Sound: on' : 'Sound: off';` |
 | Switching off anything but a button | `$('check').disabled = true;` | Hide it: `$('check').hidden = true;` |
 | The page title | `document.title = 'Done';` | Show it in the page: `$('out').textContent = 'Done';` |
-| Selectors such as `:first-child` | `document.querySelector('p:first-child').hidden = true;` | Give the element an id. |
+| Selectors such as `:last-child` | `document.querySelector('p:last-child').hidden = true;` | Give the element an id. |
 
 ### Input and events
 
 <!-- check: top -->
 | What | Refused | Write instead |
 |---|---|---|
-| Typed text | `$('typed').oninput = () => { n++; };` | Buttons, checkboxes or a `<select>`. No way to read free text without JavaScript was found. |
+| Typed text and sliders | `$('typed').oninput = () => { n++; };` | Buttons, checkboxes or a `<select>`. No way to read free text or `<input type="range">` without JavaScript was found. |
 | Keys | `document.addEventListener('keydown', () => { n++; });` | Buttons on the page. They can be focused and pressed with Enter or Space. |
 | Mouse position, dragging, hovering | `$('go').onmousemove = () => { n++; };` | Buttons. For hovering, use `:hover` in CSS. |
 | Clicks on something that is not a button | `$('card').onclick = () => { n++; };` | Make it a `<button>`, and style it as you like. |
@@ -234,10 +253,20 @@ In the last column, code that ends in `;` is tested too.
 | What | Refused | Write instead |
 |---|---|---|
 | A timer faster than 200 ms | `setInterval(() => { n++; }, 100);` | `setInterval(() => { n++; }, 200);` |
-| Two timers | `setInterval(() => { n++; }, 500); setInterval(() => { n = 0; }, 5000);` | One timer that counts: `let ticks = 0; setInterval(() => { ticks++; n++; if (ticks === 10) { ticks = 0; n = 0; } }, 500);` |
+| Three timers | `setInterval(() => { n++; }, 500); setInterval(() => { n = 0; }, 5000); setInterval(() => { n = 2; }, 900);` | One timer that counts: `let ticks = 0; setInterval(() => { ticks++; n++; if (ticks === 10) { ticks = 0; n = 0; } }, 500);` |
 | `setTimeout` | `tabs[0].onclick = () => { setTimeout(() => { n = 0; }, 2000); };` | A countdown: `let left = 0; tabs[0].onclick = () => { left = 4; }; setInterval(() => { if (left > 0) { left--; if (left === 0) n = 0; } }, 500);` |
-| Stopping a timer | `const timer = setInterval(() => { n++; }, 500); tabs[0].onclick = () => { clearInterval(timer); };` | Let it run and do nothing: `let running = true; setInterval(() => { if (!running) return; n++; }, 500); tabs[0].onclick = () => { running = false; };` |
+| Starting a timer that may be running already. JavaScript would then have two. | `let timer; tabs[0].onclick = () => { timer = setInterval(() => { n++; }, 500); };` | Stop the old one first, or leave when it runs. See below. |
+| A timer that changes a variable of the handler | `let timer = null; tabs[0].onclick = () => { let left = 3; clearInterval(timer); timer = setInterval(() => { left--; }, 500); };` | Declare `left` at the top. |
 | The date and the time | `const now = new Date();` | Nothing. A page without JavaScript cannot ask for the time. |
+
+A timer that starts in a handler works, with a warning. The page cannot restart its clock at the moment of the click, so the first tick after a start can come up to one interval early. After that the ticks are regular. If that matters, count in smaller steps.
+
+<!-- check: top -->
+| What | Warns |
+|---|---|
+| Start and stop | `let timer = null; tabs[0].onclick = () => { if (timer) return; timer = setInterval(() => { n++; $('note').textContent = n; }, 1000); }; tabs[1].onclick = () => { clearInterval(timer); timer = null; };` |
+| Start again | `let timer; const tick = () => { n++; $('note').textContent = n; }; tabs[0].onclick = () => { clearInterval(timer); timer = setInterval(tick, 500); };` |
+| Two timers: when both are due at the same moment, their order can differ | `setInterval(() => { n++; }, 500); setInterval(() => { $('note').textContent = n; }, 5000);` |
 
 ### Outside the page
 
@@ -290,7 +319,8 @@ A warning means the page was written, and one case may differ. If the compiler c
 <!-- check: click -->
 | What | Warns | No warning |
 |---|---|---|
-| Dividing by something that can be 0. JavaScript gives Infinity or NaN; CSS gives another number. | `n = Math.floor(100 / n);` | `if (n !== 0) n = Math.floor(100 / n);` |
+| Dividing by something that can be 0. JavaScript gives Infinity or NaN; CSS gives another number. | `$('out').textContent = Math.floor(100 / n);` | `if (n !== 0) $('out').textContent = Math.floor(100 / n);` |
+| Asking for an element by a class that perhaps no element has. JavaScript stops with an error; the page goes on. | `$('note').classList.toggle('on'); document.querySelector('.on').hidden = true;` | `$('note').classList.toggle('on'); const found = document.querySelector('.on'); if (found) found.hidden = true;` |
 | Writing past the end of an array. JavaScript makes it longer; the page ignores it. | `list[n] = 5;` | `if (n < 4) list[n] = 5;` |
 | `console.log` is left out. | `console.log(n);` | `$('out').textContent = n;` |
 
@@ -301,6 +331,8 @@ There are also warnings for `@import`, for linked stylesheets, for `:empty` in C
 | Limit | Value |
 |---|---|
 | Largest number shown exactly | 2,000,000,000 above or below zero. There is no warning when an app goes past it. |
+| Largest number for `toFixed` | 500,000,000 above or below zero |
+| Timers | 2 |
 | Intermediate values per event | warning above 1,500, refused above 8,000 |
 | Remembered values | refused above 3,000. A large number counts as two. |
 | Rounds of one loop | 5,000. When the end depends on something unknown: 300 |

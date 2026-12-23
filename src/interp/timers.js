@@ -239,9 +239,12 @@ export function guessHolds(vm, timer) {
   if (guess.kind === 'own') return true;
   const same = guessed(vm, timer);
   if (!same) return false;
-  return same === now || (vm.decide(vm.and(now, vm.not(same))) === 0 && vm.decide(vm.and(same, vm.not(now))) === 0);
+  return same === now || (vm.neverBoth(now, vm.not(same)) && vm.neverBoth(same, vm.not(now)));
 }
-export const isHeldNow = (vm, timer) => !timer.isHeld || vm.decide(heldNow(vm, timer)) === 1;
+export function isHeldNow(vm, timer) {
+  const holder = holderOf(vm, timer), now = timer.active.value.node;
+  return !timer.isHeld || !holder || vm.neverBoth(now, vm.not(holds(vm, holder.value, timer)));
+}
 export const isHeldAtLoad = (vm, timer) => !timer.isHeld || heldNow(vm, timer, c => c.loadValue, timer.active.loadValue.node) === vm.one;
 export function guessHoldsAtLoad(vm, { guess, active, id }) {
   if (!guess || guess.kind === 'own') return true;

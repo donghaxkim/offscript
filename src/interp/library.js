@@ -193,7 +193,9 @@ function readObject(vm, object, key, node) {
   if (key.k === 'name') return read(key.name);
   key = vm.inside(key, node.property ?? node);
   const choices = keyChoices(vm, object, key) ?? failKey(vm, key, node);
-  return choices.filter(([, when]) => vm.decide(when) !== 0).reduceRight((rest, [name, when]) => vm.merge(when, read(name), rest), UNSET);
+  const possible = choices.filter(([, when]) => vm.decide(when) !== 0);
+  // None left means that this path never happens, so any value will do.
+  return (possible.length ? possible : choices.slice(0, 1)).reduceRight((rest, [name, when]) => vm.merge(when, read(name), rest), UNSET);
 }
 
 function writeObject(vm, object, key, value, target, node) {

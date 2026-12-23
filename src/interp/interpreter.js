@@ -232,7 +232,7 @@ export class Interpreter extends Machine {
   }
 
   /** Takes "outside the array" out of a value that is about to be used in a way where undefined would fail. */
-  inside(value, node, what = 'this') {
+  inside(value, node, what = 'the next step') {
     const v = this.resolve(value);
     const outside = v.k === 'mixed' && v.alternatives.find(x => x.outside);
     if (!outside) return v;
@@ -512,6 +512,7 @@ export class Interpreter extends Machine {
       }
       case 'MemberExpression': this.assignTo(pattern, value, scope, node); return;
       case 'ObjectPattern': {
+        value = this.inside(value, node);
         const missing = this.isMissing(value);
         if (this.decide(missing) !== 0 && pattern.properties.length) this.fail(node, `\`${this.code(node)}\` can be ${describe(this.resolve(value))} here, so it cannot be taken apart.`, 'Check it with if first.');
         const used = [];

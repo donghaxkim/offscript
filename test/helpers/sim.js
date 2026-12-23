@@ -171,8 +171,11 @@ fits: selector => matches(e, parseSelector(selector, m => { throw new Error(m); 
   return element;
 }
 
+/** Can a person press this now? `hides` is a selector for what the CSS of the page hides. */
+export const canBeUsed = (run, key, hides) => { for (let e = run.get(key); e; e = e.parentElement) if (e.hidden || (hides && e.fits(hides)) || e.style.display === 'none') return false; return true; };
+
 /** Compiles and runs both sides with the same events. Returns null, or the first difference. */
-export function compare(html, events, { names } = {}) {
+export function compare(html, events, { names, hides } = {}) {
   const page = parsePage(html), model = interpret(page);
   const a = new ModelRun(model, page), b = new RealRun(page);
   const look = step => {
@@ -190,6 +193,7 @@ export function compare(html, events, { names } = {}) {
   let difference = look('load');
   for (let i = 0; i < events.length && !difference; i++) {
     const [kind, ...args] = events[i];
+    if (hides !== undefined && kind !== 'tick' && !canBeUsed(b, args[0], hides)) continue;
     a[kind](...args); b[kind](...args);
     difference = look(`event ${i + 1}: ${events[i].join(' ')}`);
   }
