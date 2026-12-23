@@ -1,7 +1,7 @@
 # Plan review
 
 Reviewer: an independent AI agent that did not write the plan. 2026-12-23.
-Experiments: `/home/claude/review-tmp` (`e1.js` to `e10.js`), headless Chromium 159, compiled pages with `javaScriptEnabled:false` (exception: `e8.js` turns it on, only to observe frames). "Tested" = I ran it. "Reasoned" = I did not.
+Experiments: a scratch folder (`e1.js` to `e10.js`), headless Chromium 159, compiled pages with `javaScriptEnabled:false` (exception: `e8.js` turns it on, only to observe frames). "Tested" = I ran it. "Reasoned" = I did not.
 
 ## Verdict: BUILD WITH CHANGES
 

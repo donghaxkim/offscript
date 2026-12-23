@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
+import { build } from 'esbuild';
 import { parse } from 'parse5';
 import { chromium, openPage } from './browser.js';
 import { originalSource } from '../src/index.js';
@@ -84,6 +85,14 @@ test('all links and pictures on the pages exist, and none is empty', () => {
       if (!/^https:/.test(url)) assert.ok(existsSync(dist + url.split('#')[0]), `${name}: ${url}`);
     }
   }
+});
+
+test('the licences of everything in the playground travel with it', async () => {
+  const text = file('licenses.txt'), { metafile } = await build({ entryPoints: [`${root}site/src/worker.js`], bundle: true, write: false, metafile: true, logLevel: 'silent' });
+  const used = new Set(Object.keys(metafile.inputs).map(p => /node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(p)?.[1]).filter(Boolean));
+  assert.ok(used.size >= 2);
+  for (const name of used) assert.ok(text.includes(readFileSync(`${root}node_modules/${name}/LICENSE`, 'utf8').trim()), name);
+  assert.match(file('playground.html'), /href="licenses\.txt"/);
 });
 
 test('a full game of tic-tac-toe on the landing page with JavaScript off', async () => {

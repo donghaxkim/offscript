@@ -28,7 +28,7 @@ app.html -> front end -> symbolic interpreter -> expression graph -> range analy
 ```
 - **Symbolic interpreter.** Runs top-level code for real at compile time (to find starting values, elements and listeners), then runs each handler once with unknown values, producing one formula per state variable: `next = f(state, event)`.
 - **Remixing.** Every compiled page keeps its original source in a comment, and the playground turns any app into a link.
-- **Runtime.** The design in `docs/research/technical.md`: popover switches as click sources, a queue, a frame-gated scheduler, and paused animations as memory. Reference code: `/home/claude/spike2/gen5.js`, `compile2.js`.
+- **Runtime.** The design in `docs/research/technical.md`: popover switches as click sources, a queue, a frame-gated scheduler, and paused animations as memory. Reference code: `gen5.js` and `compile2.js` of the first experiments (not in this repository).
 
 ## Supported JavaScript (version 1)
 | Area | In | Out (clear error) |
@@ -44,7 +44,7 @@ app.html -> front end -> symbolic interpreter -> expression graph -> range analy
 `Math.random()` becomes a small generator kept in state, started from CSS `random()` so each visit differs. Without `random()` in the browser it still works, with the same sequence each visit.
 
 ## Global constraints
-- Node >= 20, ES modules, plain JavaScript with JSDoc types. Runtime dependencies: `acorn`, `parse5` only. Dev: `esbuild`. Tests: `node:test` and Playwright at `/opt/npm-tools/node_modules/playwright` (`PLAYWRIGHT_BROWSERS_PATH=/tmp/brw`), resolved through `test/browser.js` so a normal install also works.
+- Node >= 20, ES modules, plain JavaScript with JSDoc types. Runtime dependencies: `acorn`, `parse5` only. Dev: `esbuild`. Tests: `node:test` and Playwright, resolved through `test/browser.js` (a normal install, or the path in `OFFSCRIPT_PLAYWRIGHT`).
 - Output contains zero `<script>`, zero `on*=` attributes, zero `javascript:` URLs. The compiler checks its own output and throws if this fails.
 - **Never silently wrong.** Unsupported code is a `CompileError` with line, column and a hint. Known precision or size risks are warnings.
 - Limits (split halves count separately): warn above 1,500 temporaries, refuse above 8,000. Displayed numbers are exact to +-2,000,000,000.

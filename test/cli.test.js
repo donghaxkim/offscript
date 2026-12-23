@@ -25,6 +25,17 @@ test('writes to a file, or to standard output, exactly what compile() gives', ()
   assert.equal(run([counter]).out, compile(source).html);
   assert.equal(run(['-', '--no-source', '--no-fallback'], source).out, compile(source, { embedSource: false, fallback: false }).html);
 });
+test('the npm package has everything that its documents link to', () => {
+  const r = spawnSync('npm', ['pack', '--dry-run', '--json'], { cwd: root, encoding: 'utf8', shell: process.platform === 'win32' });
+  const files = new Set(JSON.parse(r.stdout)[0].files.map(f => f.path));
+  for (const name of ['README.md', 'docs/SUPPORTED.md', 'docs/HOW-IT-WORKS.md']) {
+    assert.ok(files.has(name), name);
+    for (const [, link] of readFileSync(path.join(root, name), 'utf8').matchAll(/\]\((?!https?:|#)([^)#]+)[^)]*\)/g)) {
+      const target = path.posix.join(path.posix.dirname(name), link);
+      if (target !== 'JOURNEY.md') assert.ok(files.has(target), `${name} links to ${target}`);
+    }
+  }
+});
 test('--report explains the result and leaves standard output alone', () => {
   const r = run([counter, '--report']);
   assert.equal(r.code, 0);
@@ -39,11 +50,11 @@ test('--help and --version', () => {
   assert.equal(run(['--version']).out.trim(), JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).version);
 });
 test('an error has a place, the line, a caret and a hint, but no stack trace, and writes nothing', () => {
-  write('bad.html', '<p id="a"></p>\r\n<button onclick="go()">x</button>\r\n<script>\r\nfunction go() {\r\n\tsetTimeout(go, 100);\r\n}\r\n</script>');
+  write('bad.html', `<p id="a"></p>\r\n<button onclick="go()">x</button>\r\n<script>\r\nfunction go() {\r\n\tlocalStorage.setItem('a', 1);\r\n}\r\n</script>`);
   const r = run(['bad.html', '-o', 'never.html']);
   assert.equal(r.code, 1);
   assert.equal(r.out, '');
-  assert.equal(r.err, 'bad.html:5:2 `setTimeout` is not supported.\n  5 | \tsetTimeout(go, 100);\n    | \t^\n  Use setInterval with a variable that counts the ticks.\n');
+  assert.equal(r.err, "bad.html:5:2 `localStorage` is not supported.\n  5 | \tlocalStorage.setItem('a', 1);\n    | \t^\n  Nothing can be saved between visits without JavaScript.\n");
   assert.equal(existsSync(path.join(dir, 'never.html')), false);
 });
 test('the caret stays under the problem in very long lines', () => {

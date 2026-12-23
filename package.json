@@ -11,6 +11,11 @@
   "files": [
     "src",
     "bin",
+    "examples",
+    "docs/SUPPORTED.md",
+    "docs/HOW-IT-WORKS.md",
+    "docs/reports/task-8-trace.md",
+    "docs/img",
     "README.md",
     "LICENSE"
   ],

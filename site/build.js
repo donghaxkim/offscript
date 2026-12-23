@@ -83,6 +83,13 @@ const json = x => JSON.stringify(x);
 await put('playground.js', await bundle('src/playground.js', {
   WORKER_SOURCE: json(worker), PROBE_PAGE: json(probe), EXAMPLES: json(sources),
 }));
+// What the playground contains of others. Their licences ask that the notice travels with every copy.
+const notices = ['acorn', 'parse5', 'entities'].map(async name => {
+  const about = JSON.parse(await read(`../node_modules/${name}/package.json`));
+  return `${name} ${about.version} (${about.license})\n\n${(await read(`../node_modules/${name}/LICENSE`)).trim()}\n`;
+});
+await put('licenses.txt', ['The playground (playground.js) contains offscript and the libraries below.\n',
+  `offscript (MIT)\n\n${(await read('../LICENSE')).trim()}\n`, ...await Promise.all(notices)].join(`\n${'-'.repeat(72)}\n\n`));
 await put('playground.html', fill(await read('src/playground.html'), { REPO, SITE }));
 
 for (const [name, bytes, gz] of sizes) console.log(`${name.padEnd(24)}${kb(bytes).padStart(9)}${kb(gz).padStart(9)} gzipped`);

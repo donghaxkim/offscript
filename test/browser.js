@@ -1,8 +1,8 @@
-// Finds Playwright in a normal install, or in the build sandbox. Without it, test files that need a browser skip.
+// Finds Playwright in a normal install, or where OFFSCRIPT_PLAYWRIGHT says. Without it, test files that need a browser skip.
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 let pw;
-for (const id of ['playwright', process.env.PLAYWRIGHT_MODULE ?? '/opt/npm-tools/node_modules/playwright']) {
+for (const id of ['playwright', process.env.OFFSCRIPT_PLAYWRIGHT].filter(Boolean)) {
   try { pw = require(id); break; } catch { /* try the next one */ }
 }
 if (!pw) {

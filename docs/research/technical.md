@@ -1,6 +1,6 @@
 # Technical findings: CSS-only runtime
 
-Everything ran in /home/claude/spike2 with Playwright, headless, `javaScriptEnabled:false`, Chromium 159 (Firefox 155 / WebKit 26.6 only where named), on a 2-core VM without GPU. No physical phone, headed browser or screen reader was used. "Tested" = I ran it; "simulated" and "guess" are marked.
+Everything ran in a scratch folder with Playwright, headless, `javaScriptEnabled:false`, Chromium 159 (Firefox 155 / WebKit 26.6 only where named), on a 2-core VM without GPU. No physical phone, headed browser or screen reader was used. "Tested" = I ran it; "simulated" and "guess" are marked.
 
 **Files.** Runtime: `gen5.js`. Compiler using it: `compile2.js` (`WIDE=1 node compile2.js apps/ttt.html out/ttt.html`). Tests: `vals2.js` (JS state vs CSS state), `t4.js` (timers), `scale.js`, `robust.js`, `rc.js`, `inputs.html/js`, `sup.js`, `sup2.js` (engines), `sim7.js` (scheduler simulation). `gen2/3/4.js` and `patch.py` are superseded; do not use.
 

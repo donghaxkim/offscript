@@ -198,7 +198,7 @@ CSS cannot change the text in a page, but it can generate some. The compiler put
 
 <!-- check: compiled above -->
 ```css
-o-t[data-t="e3"]::after{counter-reset:offscript-0 var(--s0);content:counter(offscript-0)}
+o-t[data-t="e3"]::after{counter-reset:offscript-0 var(--s0)!important;content:counter(offscript-0)!important}
 ```
 
 `counter()` was made for numbering headings. Here it turns a number into digits. Words are chosen from the texts in your source, with the same `if()`: this is why a page can show "You win!" but cannot remember any text you like. Generated text is also why you cannot select it with the mouse.

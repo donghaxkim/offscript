@@ -1,6 +1,6 @@
 // Records the compiled examples in a real browser with JavaScript disabled. Then run edit.py.
 //
-//   PLAYWRIGHT_BROWSERS_PATH=/tmp/brw node launch/footage/record.js FOLDER [tictactoe snake pizza]
+//   node launch/footage/record.js FOLDER [tictactoe snake pizza]
 //
 // FOLDER/<name>/ gets the frames, each with the time it appeared, and log.json with where the mouse was.
 // The mouse really moves and clicks. A headless browser does not draw a pointer, so edit.py adds one at the same places.
