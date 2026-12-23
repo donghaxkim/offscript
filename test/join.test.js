@@ -59,6 +59,12 @@ draw();</script>`,
 <select id="u"><optgroup label="G" disabled><option>off</option></optgroup><optgroup label="H"><option disabled>x</option><option>first</option><option>second</option></optgroup></select>
 <script>${COUNT}const at = id => id + ':' + $(id).value + ' ' + $(id).selectedIndex; function r() { n++; $('k').textContent = n; $('o').textContent = at('s') + ', ' + at('t') + ', ' + at('u'); }
 $('s').onchange = r; $('t').onchange = r; $('u').onchange = r;</script>`,
+  'rules for ::before and ::after of everything': `<!DOCTYPE html><style>*::before{content:"."}body *::after{content:"x";color:red;border:2px solid blue;padding:3px;font-size:30px;position:relative;top:5px}button{min-width:40px}</style>
+<button id="b">b</button><p id="m">-</p><div><span id="n">0</span> end</div><script>${COUNT}$('b').onclick=()=>{n++;$('n').textContent=n;$('m').textContent=n%3?'some text':''}</script>`,
+  'rules that look at attributes of buttons': `<!DOCTYPE html><style>button:not([type]){background:yellow}[type=button]{background:tomato}[popovertarget]{color:red}button:not([popovertarget]){font-size:20px}[autocomplete]{opacity:.5}</style>
+<button id="b">b</button><form><button type="button" id="c">c</button><select id="s"><option>1<option>2</select></form><p id="n"></p><script>${COUNT}$('b').onclick=()=>{n++;$('n').textContent=n};$('c').onclick=()=>{n+=2;$('n').textContent=n};$('s').onchange=()=>{n=9;$('n').textContent=n}</script>`,
+  'dir="auto" with text of the app': `<!DOCTYPE html><style>p{border:1px solid;font:20px sans-serif}</style><button id="b">b</button><p id="t" dir="auto">start</p><div>a <bdi id="u">x</bdi> 1 2</div>
+<script>${COUNT}$('b').onclick=()=>{n++;$('t').textContent=n%2?'שלום, עולם!':'hello, world!';$('u').textContent=n%3?'שלום!':'ok!'}</script>`,
   'Lights Out 5x5: more classes than fit in one formula': `<!DOCTYPE html><style>.c.on{background:gold}.c{width:30px;height:30px}</style>${Array.from({ length: 25 }, (_, i) => `<button class="c">${i % 10}</button>`).join('')}<p id="o"></p>
 <script>const o = document.getElementById('o'), cells = document.querySelectorAll('.c'); let g = [${Array.from({ length: 25 }, (_, i) => i < 3)}];
 function draw() { cells.forEach((b, i) => b.classList.toggle('on', g[i])); o.textContent = g.every(x => !x) ? 'solved' : g.some((x, i) => x && i > 9) ? 'below' : 'above'; o.hidden = g.every((x, i) => x === (i < 3 || i === 7)); }
@@ -71,6 +77,15 @@ $('start').addEventListener('click', () => { running = !running; render(); });
 setInterval(() => { if (running) seconds--; if (seconds < 0) { pause = !pause; seconds = pause ? 3 : 5; } render(); }, 400); render();</script>`,
 };
 for (const [name, html] of Object.entries(PAGES)) test(`same look and behaviour: ${name}`, () => same(html, { clicks: 25 }));
+
+test('a rule that shows every element does not show our CSS', async () => {
+  const file = path.join(dir, 'block.html');
+  writeFileSync(file, compile(`<!DOCTYPE html><style>*{display:block}</style><button id="b">b</button><p id="o">0</p><script>${COUNT}$('b').onclick = () => { n++; $('o').textContent = n; };</script>`).html);
+  const tab = await openPage(browser);
+  await tab.goto(pathToFileURL(file).href);
+  assert.ok((await tab.locator('#b').boundingBox()).y < 100);
+  await tab.context().close();
+});
 
 test('reload starts again, "back" works, and a second visit has other random numbers', async () => {
   const file = path.join(dir, 'app.html'), other = path.join(dir, 'other.html');

@@ -23,6 +23,8 @@ const REMEMBER = 3000;                      // state variables: the most that wa
 const LONG = 1200, DEEP = 14;               // an inline whole-number expression bigger than this gets a variable
 const FRACTION_LONG = 20000, FRACTION_DEEP = 60, TEXT_LONG = 200000;
 
+const STUCK = 74483;                         // the one start from which Math.random() would repeat itself: (x * 1103 + 12345) % 99991 is x
+
 const halves = x => [String(Math.trunc(x / BASE) + 0), String(x % BASE + 0)];
 
 /** A string as a CSS string. Everything unusual is written as a code point, so no page encoding can break it. */
@@ -378,7 +380,7 @@ class Emitter {
   #content(t, counters, whole, memo) {
     const nothing = whole ? 'none' : '""';
     switch (t.t) {
-      case 'lit': return t.s ? quote(t.s) : nothing;
+      case 'lit': this.hasNull ||= t.s.includes('\0'); return t.s ? quote(t.s) : nothing;
       case 'num': {
         let name = counters.get(t.node);
         if (!name) counters.set(t.node, name = `offscript-${counters.size}`);
@@ -390,6 +392,7 @@ class Emitter {
       }
       case 'pick': {
         const { name } = this.single(t.node), show = s => (s ? quote(s) : nothing), last = t.options.at(-1);
+        this.hasNull ||= t.options.some(([, s]) => s.includes('\0'));
         const tests = t.options.slice(0, -1).map(([id, s]) => `style(${name}:${id}):${show(s)};`).join('');
         return tests ? `if(${tests}else:${show(last?.[1] ?? '')})` : show(last?.[1] ?? '');
       }
@@ -508,7 +511,7 @@ export function emit(model, { fallback = true, prefix = '', key = 'data-k', trac
     // A state nobody reads is still stored: tests and curious people can look at it.
     const small = node ? e.isSmall(node) : Math.abs(s.init) <= SMALL && (!n || e.isSmall(n));
     const names = small ? [`s${s.id}`] : [`s${s.id}h`, `s${s.id}l`], first = small ? [String(s.init + 0)] : halves(s.init);
-    if (s.id === model.seed) first[first.length - 1] = `var(${v('o-start')})`;
+    if (s.id === model.seed) first[first.length - 1] = `if(style(${v('o-start')}:${STUCK}):1;else:var(${v('o-start')}))`;
     e.startsWith(names, s.init);
     layout.push({ id: s.id, vars: names.map(v), base: BASE });
     const value = n && e.value(n), forms = value && (small ? [alone(value)] : [value.high, value.low]);
@@ -535,9 +538,11 @@ export function emit(model, { fallback = true, prefix = '', key = 'data-k', trac
   for (const slot of slots) {
     const at = element(slot.el, key), { node } = slot;
     if (slot.prop === 'text') {
+      e.hasNull = false;
       const counters = new Map(), content = e.content(slot.text, counters);
+      if (e.hasNull) model.warnings.push({ message: 'This text can contain the character "\\0", which CSS cannot show. The page shows \ufffd instead.', line: 0, column: 0, ...slot.at, hint: 'Leave that character out.' });
       const resets = [...counters].map(([n, name]) => `${name} ${alone(e.value(n))}`).join(' ');
-      shown.push(`${textOf(slot.el)}{${resets ? `counter-reset:${resets};` : ''}content:${content}}`);
+      shown.push(`${textOf(slot.el)}{${resets ? `counter-reset:${resets}!important;` : ''}content:${content}!important}`);
     } else if (slot.prop === 'class') {
       classVars.push({ el: slot.el, name: slot.name, cssVar: variable(node) });
     } else {
@@ -566,14 +571,13 @@ export function emit(model, { fallback = true, prefix = '', key = 'data-k', trac
   const property = (inherits, first = 0) => name => `@property ${name}{syntax:"<number>";inherits:${inherits};initial-value:${first}}`;
   const css = [
     // First, so that this layer is the weakest for normal rules and the strongest for !important ones.
-    `@layer offscript{`, run.layer, ...layered, `}`,
+    `@layer offscript{`, run.layer, ...shown, ...layered, `}`,
     ...[...new Set(numbers)].map(name => property(true, e.first.get(name))(name)), ...run.local.map(property(false)),
     ...(model.seed === null ? [] : [property(false, model.state[model.seed].init)(v('o-start'))]),
     run.css.trimEnd(),
     `o-a{`, ...[...run.before, ...reads, ...e.temporaries.map(t => t.join(':')), ...writes, ...run.after].map(d => `${d};`), `}`,
     `@keyframes offscript-cap{0%,100%{${captured.map(c => `${c.kept}:var(${c.next})`).join(';')}}}`,
     `@keyframes offscript-hold{0%,100%{${captured.map(c => `${c.held}:var(${c.kept},${c.init})`).join(';')}}}`,
-    ...shown,
   ].join('\n');
   return {
     css, open: run.open, close: run.close, wrapper: run.wrapper, classVars, stateVars: propVars, buttonAttrs: run.buttonAttrs,

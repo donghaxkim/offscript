@@ -100,7 +100,7 @@ HTML has something better. A button can open and close a small panel, a *popover
 <!-- check: compiled above -->
 ```html
 <o-p popover="manual" id="offscript-p2"></o-p>
-<button data-k="e4" type="button" popovertarget="offscript-p2">Add one</button>
+<button data-k="e4" popovertarget="offscript-p2">Add one</button>
 ```
 
 Every press opens or closes it, whether you use a mouse, a finger, Enter or Space. CSS can see which of the two it is:

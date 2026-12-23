@@ -25,10 +25,6 @@ const BOOT_DELAY = 50, NOTICE_DELAY = 2500; // milliseconds
 const NOTICE = 'This page works without JavaScript by keeping its memory in CSS. ' +
   'This browser cannot do that yet, so the buttons will not work here. Please open it in a recent version of Chrome or Edge.';
 
-// What text takes over from the element around it.
-const LOOK = ['color', 'font', 'letter-spacing', 'word-spacing', 'text-align', 'text-indent', 'text-shadow', 'text-transform',
-  'white-space', 'word-break', 'overflow-wrap', 'visibility', 'cursor', 'direction', 'list-style'];
-
 const attr = s => `"${String(s).replace(/["\\]/g, '\\$&').replace(/</g, '\\3c ')}"`;
 export const element = (el, key = 'data-k') => `[${key}~=${attr(el)}]`;
 /** The mark of option number i (from 0, groups do not count) of a <select>. */
@@ -61,7 +57,8 @@ export function runtime(model, { v, fallback, isBig, isWhole, halves, key }) {
   const waiting = sources.map((source, i) => {
     if (source.kind === 'click') {
       const s = signal(`click ${source.el}`, n => ({ name: use(`p${n}`), kind: 'click', id: `offscript-p${n}` }));
-      buttonAttrs.set(source.el, `type="button" popovertarget="${s.id}"`);
+      // No type="button": the front end only accepts buttons in a form that have it already, and page CSS may look at it.
+      buttonAttrs.set(source.el, `popovertarget="${s.id}"`);
       return { source, signal: s, i: i + 1 };
     }
     if (source.kind === 'change') {
@@ -142,7 +139,13 @@ export function runtime(model, { v, fallback, isBig, isWhole, halves, key }) {
   const notice = fallback ? `<o-n>${NOTICE}</o-n>` : '';
   const wrapper = fallback ? 'o-b' : 'o-a';
   // A rule such as `* { color: gray }` also finds our elements. Text must look as if they were not there.
-  const layer = `${tags.join()},o-b,o-t{display:contents!important;${LOOK.map(p => `${p}:inherit!important`).join(';')}}
+  // `unset` means: take over what text takes over from around it, and have nothing else. It does not reach these two.
+  // Rules such as `*::before { content: "." }` must not draw anything on our elements either.
+  const all = [...tags, 'o-b', 'o-t'], NEUTRAL = 'all:unset!important;direction:inherit!important;unicode-bidi:normal!important';
+  const layer = `${all.join()},o-t::after{${NEUTRAL}}
+${all.join()}{display:contents!important}
+${all.flatMap(t => (t === 'o-t' ? [`${t}::before`] : [`${t}::before`, `${t}::after`])).join()}${fallback ? ',o-n::before,o-n::after' : ''}{content:none!important}
+[${key}~=offscript]{display:none!important}
 o-p{display:none!important}
 o-k{animation:${animations.join() || 'none'}!important}
 ${phases.transitions}

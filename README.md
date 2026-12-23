@@ -49,7 +49,7 @@ The button afterwards:
 
 <!-- check: compiled examples/counter.html -->
 ```html
-<button class="add" aria-label="Add one" data-k="e12" type="button" popovertarget="offscript-p3">+1</button>
+<button class="add" aria-label="Add one" data-k="e12" popovertarget="offscript-p3">+1</button>
 ```
 
 And some of the CSS, with comments added:
@@ -64,7 +64,7 @@ o-k:has(#offscript-p3:popover-open){--p3:1}
 /* the new count, lower six digits */
 --n0l:if( ... style(--ev:1):rem(var(--s0h)*1000000 + var(--s0l) + var(--a0),1000000);else:var(--s0l));
 /* show it */
-o-t[data-t="e9"]::after{counter-reset:offscript-0 calc(var(--s0h)*1000000 + var(--s0l));content:counter(offscript-0)}
+o-t[data-t="e9"]::after{counter-reset:offscript-0 calc(var(--s0h)*1000000 + var(--s0l))!important;content:counter(offscript-0)!important}
 ```
 
 Two paused animations carry the new number back to the old one. [How it works](docs/HOW-IT-WORKS.md) explains that from the beginning, with a one-minute version at the top.

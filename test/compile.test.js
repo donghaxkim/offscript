@@ -68,6 +68,29 @@ test('buttons, marks and attributes', () => {
   assert.match(html, /<title>A &amp; B<\/title><meta name="description" content="d">/);
 });
 
+test('attributes that only the compiled page has stay unseen by the page\'s CSS', () => {
+  const css = c => styles(compile(app(`${BUTTON}<input type="checkbox" id="c" onchange="add()">`, COUNT, `<style>${c}</style>`)).html)[1];
+  assert.doesNotMatch(compile(app(BUTTON, COUNT)).html.split('<!--')[0], /type="button"/);
+  assert.equal(css('button:not([type]){color:red}'), 'button:not([type]){color:red}');
+  assert.equal(css('[popovertarget]{color:red}'), '[popovertarget]:not(:where([popovertarget^=offscript-p])){color:red}');
+  assert.match(css('a, input[autocomplete="off" i]:hover{color:red}'), /^a,input\[autocomplete="off" i\]:not\(:where\(\[data-k~=e\d+\]\)\):hover\{color:red\}$/);
+  const { report } = compile(app(BUTTON, COUNT, '<style>@scope ([popovertarget]) { p { color: red } }</style>'));
+  assert.match(report.warnings[0].message, /adds the attribute `popovertarget`/);
+});
+
+test('dir="auto": fixed where the text itself is set, a warning where it is deeper', () => {
+  const page = body => compile(app(body, "const o = document.getElementById('o'); document.getElementById('b').onclick = () => { o.textContent = 'שלום'; };"));
+  assert.match(page('<button id="b">b</button><p id="o" dir="auto"></p>').html, /\[data-k~=e\d+\]\{unicode-bidi:plaintext\}/);
+  const deep = page('<button id="b">b</button><div dir="auto"><p id="o"></p></div>').report.warnings;
+  assert.match(deep[0].message, /dir="auto"/);
+  assert.deepEqual(page('<button id="b">b</button><div dir="auto"><p id="o" dir="rtl"></p></div>').report.warnings, []);
+});
+
+test('a character that CSS cannot show gives a warning', () => {
+  const { warnings } = compile(app(BUTTON, `${COUNT}\nfunction draw() { o.textContent = n > 2 ? 'a\\0b' : 'x'; }`)).report;
+  assert.deepEqual(warnings.map(w => [w.line, /CSS cannot show/.test(w.message)]), [[2, true]]);
+});
+
 test('our CSS stands before the page\'s own, wherever that is', () => {
   const css = styles(compile(app(BUTTON, COUNT, '<title>x</title><style>p{color:red}</style><style media="print">p{color:blue}</style>')).html);
   assert.equal(css.length, 3);
@@ -133,6 +156,11 @@ test('things that could hide JavaScript are errors with a place', () => {
   for (const [body, message] of [
     ['<iframe srcdoc="<script>1</script>"></iframe>', /srcdoc/],
     ['<div><template shadowrootmode="open"><script>1</script></template></div>', /Shadow DOM/],
+    ['<meta http-equiv="Refresh" content="0;url=javascript:alert(1)">', /refresh/],
+    ['<iframe src="data:text/html,<script>1</script>"></iframe>', /data: address/],
+    ['<iframe src=" DATA:image/svg+xml,<svg>"></iframe>', /data: address/],
+    ['<object data="data:text/html,x"></object>', /data: address/],
+    ['<svg><a><animate attributeName="href" values="x;javascript:alert(1)"/></a></svg>', /javascript: links/],
     ['<button type="submit" form="f" onclick="add()">+</button>', /submits its form/],
   ]) assert.throws(() => compile(app(`\n${body}${BUTTON}`, COUNT)), e => e instanceof CompileError && message.test(e.message) && e.line === 2 && e.hint !== '', body);
   assert.throws(() => compile('<frameset><frame src="a.html"></frameset>'), /frameset/);
@@ -141,7 +169,8 @@ test('things that could hide JavaScript are errors with a place', () => {
 test('the check of the finished page finds everything that could run', () => {
   checkOutput('<!-- <script> --><p title="onclick=x">javascript:</p><textarea><script></textarea>');
   for (const bad of ['<script></script>', '<svg><script>1</script></svg>', '<p ONCLICK=x>', '<a href=" java&#10;script:1">', '<template><script></script></template>',
-    '<noscript><p onclick=x></noscript>', '<svg><a xlink:href="javascript:1"></a></svg>']) assert.throws(() => checkOutput(bad), /Internal error/, bad);
+    '<noscript><p onclick=x></noscript>', '<svg><a xlink:href="javascript:1"></a></svg>',
+    '<meta http-equiv=refresh content="0;url=javascript:1">', '<iframe src="data:text/html,1"></iframe>']) assert.throws(() => checkOutput(bad), /Internal error/, bad);
 });
 
 test('compiling needs nothing from Node, so it runs in a browser', async () => {

@@ -20,6 +20,7 @@ const TAKES_SELECTORS = new Set(['is', 'where', 'has', 'not', 'matches', '-webki
  * @param {string} css
  * @param {{ classVars: { el:string, name:string, cssVar:string }[],
  *   stateVars?: { el:string, prop:'disabled'|'hidden', cssVar:string }[],   // for :disabled, :enabled, [hidden]
+ *   added?: Map<string,string>,          // attributes that only the compiled page has => selector for those elements
  *   wrapper?: string, key?: string, body?: { id?:string, classes?:string[] }, position?: (offset:number) => { line:number, column:number } }} options
  */
 export function rewriteCss(css, options) {
@@ -27,7 +28,9 @@ export function rewriteCss(css, options) {
 }
 
 class Rewriter {
-  constructor(css, { classVars = [], stateVars = [], wrapper = 'o-a', key = 'data-k', body = {}, position }) {
+  constructor(css, { classVars = [], stateVars = [], wrapper = 'o-a', key = 'data-k', body = {}, added = new Map(), position }) {
+    this.added = added;
+    this.edits = 0;
     this.css = css;
     this.wrapper = wrapper;
     this.key = key;
@@ -116,7 +119,7 @@ class Rewriter {
   }
 
   styleRule(start, open, close, parent) {
-    const list = this.selectors(start, open);
+    const edits = this.edits, list = this.selectors(start, open), edited = this.edits > edits;
     const block = this.rules(open + 1, close, list ?? []);
     const original = this.css.slice(start, open);
     if (!list) {
@@ -132,7 +135,7 @@ class Rewriter {
     }
     if (copies.length && parent?.length > 1) this.fail(start, 'A nested rule with a changing class needs one outer selector, not a list.', 'Write the rule without nesting.');
     if (copies.length > MAX_COPIES) this.fail(start, 'This rule would need too many copies.', 'Use one changing class per selector.');
-    const changed = copies.length || moved.some((s, i) => write(s) !== write(list[i] ?? [])) || base.some(s => s.edited);
+    const changed = edited || copies.length || moved.some((s, i) => write(s) !== write(list[i] ?? [])) || base.some(s => s.edited);
     let out = `${changed ? base.map(write).join(',') : original}{${block}}`;
     for (const { selector, conditions } of copies) out += `@container ${conditions.length > 1 ? conditions.map(c => (c.startsWith('not') ? `(${c})` : c)).join(' and ') : conditions[0]}{${write(selector)}{${block}}}`;
     return out;
@@ -140,6 +143,9 @@ class Rewriter {
 
   /** For text we do not take apart: fine unless a switched class is in it. */
   rejectSwitches(source, offset, where) {
+    for (const name of this.added.keys()) if (new RegExp(`\\[\\s*${name}\\s*[\\]~|^$*=]`, 'i').test(source)) {
+      this.warn(offset, `The compiled page adds the attribute \`${name}\` to elements, and ${where} looks at it.`, 'Use a class instead of the attribute.');
+    }
     for (const atom of this.switches.keys()) {
       if (atom[0] === '.' && new RegExp(`\\.${atom.slice(1).replace(/[^\w-]/g, '\\$&')}(?![-\\w])`).test(source)) {
         this.fail(offset, `The class \`${atom.slice(1)}\` changes while the page runs, and it cannot be used in ${where}.`, 'Use a simple selector such as .card.on.');
@@ -194,7 +200,10 @@ class Rewriter {
       const name = /^\[\s*([-\w]+)/.exec(css.slice(i, stop))?.[1].toLowerCase();
       if (name === 'class' && [...this.switches.keys()].some(a => a[0] === '.')) this.fail(i, 'Selectors on the class attribute do not work when classes change.', 'Use .name instead.');
       const plain = /^\[\s*(disabled|hidden)\s*\]$/i.exec(css.slice(i, stop))?.[1].toLowerCase();
-      return make('attribute', stop, plain && { atom: `:${plain}` });
+      const attribute = make('attribute', stop, plain && { atom: `:${plain}` });
+      // Our own attributes must stay unseen. :where() counts for nothing, so the same rule wins as before.
+      if (this.added.has(name)) { this.edits++; attribute.text += `:not(:where(${this.added.get(name)}))`; }
+      return attribute;
     }
     if (c === '.' || c === '#') {
       const name = this.name(i + 1, end);

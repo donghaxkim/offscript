@@ -25,11 +25,13 @@ export function assemble(page, model, { fallback, embedSource }) {
     fallback, key, prefix: freePrefix(`${cssText};${inline}`),
     track: ['disabled', 'hidden'].filter(prop => new RegExp(prop === 'disabled' ? ':disabled|:enabled|\\[\\s*disabled' : '\\[\\s*hidden', 'i').test(cssText)),
   });
-  const warnings = [...model.warnings], body = elements.find(e => e.tag === 'body');
+  const added = addedAttributes(out.buttonAttrs, page, key);
+  const direction = automaticDirection(page, slots.filter(s => s.prop === 'text'), key);
+  const warnings = [...model.warnings, ...direction.warnings], body = elements.find(e => e.tag === 'body');
   for (const style of page.styles) {
     if (!isCss(style.element)) continue;
     const r = rewriteCss(style.css, {
-      classVars: out.classVars, stateVars: out.stateVars, wrapper: out.wrapper, key,
+      classVars: out.classVars, stateVars: out.stateVars, wrapper: out.wrapper, key, added,
       body: { id: body.id, classes: body.classes }, position: offset => page.position(style.start + offset),
     });
     warnings.push(...r.warnings);
@@ -38,6 +40,7 @@ export function assemble(page, model, { fallback, embedSource }) {
 
   // ---- elements
   const used = new Set([...slots.map(s => s.el), ...model.controls.map(c => c.el), ...out.buttonAttrs.keys()]);
+  for (const el of direction.elements) used.add(el);
   for (const el of used) mark(page.byKey.get(el).node, key, el);
   for (const c of model.controls) if (c.kind === 'select') {
     const own = elements.filter(e => e.tag === 'option' && inside(e, page.byKey.get(c.el)));
@@ -70,8 +73,8 @@ export function assemble(page, model, { fallback, embedSource }) {
   // ---- head
   const head = elements.find(e => e.tag === 'head').node;
   declareUtf8(head);
-  const ours = elementNode('style', {}, head);
-  ours.childNodes = [textNode(`\n${out.css}\n`, ours)];
+  const ours = elementNode('style', { [key]: 'offscript' }, head);
+  ours.childNodes = [textNode(`\n${out.css}\n${direction.css}`, ours)];
   placeStyle(head, ours, elements);
 
   warnUnread(page, warnings, out);
@@ -80,6 +83,36 @@ export function assemble(page, model, { fallback, embedSource }) {
   checkOutput(html);
   if (embedSource) html = `${html.trimEnd()}\n<!--\n${INTRO}\n${START}${hide(page.html)}${END}\n-->\n`;
   return { html, stats: out.stats, warnings };
+}
+
+/**
+ * dir="auto" looks at the text in an element, and does not see text that comes from CSS. For an element with only such
+ * text, `unicode-bidi: plaintext` does the same. If the text is deeper inside, the direction of the box matters too.
+ */
+function automaticDirection(page, slots, key) {
+  const elements = new Set(), warnings = [];
+  const isAuto = e => (e.attrs.has('dir') ? e.attrs.get('dir').trim().toLowerCase() === 'auto' : e.tag === 'bdi');
+  for (const { el } of slots) for (let e = page.byKey.get(el), own = e; e; e = e.parent) {
+    if (isAuto(e)) {
+      if (e === own) elements.add(el);
+      else if (!warnings.some(w => w.element === e)) warnings.push({ element: e, message: 'dir="auto" does not see text that the app sets in an element inside it.', ...page.position(e.offset),
+        hint: 'Put dir="auto" on the element whose text changes, or write dir="rtl" or dir="ltr".' });
+    }
+    if (e.attrs.has('dir')) break;
+  }
+  const css = [...elements].map(el => `[${key}~=${el}]{unicode-bidi:plaintext}`).join('\n');
+  return { elements, warnings: warnings.map(({ element: _, ...w }) => w), css: css && `@layer offscript{\n${css}\n}\n` };
+}
+
+/** Attributes that the original does not have, each with a selector for the elements that got one. */
+function addedAttributes(buttonAttrs, page, key) {
+  const added = new Map();
+  for (const [el, text] of buttonAttrs) for (const [, name] of text.matchAll(/([-\w]+)=/g)) {
+    if (page.byKey.get(el).attrs.has(name)) continue;
+    if (name === 'popovertarget') added.set(name, ['[popovertarget^=offscript-p]']);
+    else added.set(name, [...(added.get(name) ?? []), `[${key}~=${el}]`]);
+  }
+  return new Map([...added].map(([name, list]) => [name, list.join()]));
 }
 
 // ---------------------------------------------------------------- the source in the comment
@@ -105,6 +138,16 @@ function checkPage(page) {
   for (const e of page.elements) {
     if (e.tag === 'frameset') fail(e, '<frameset> is not supported.', 'Use an ordinary page with a <body>.');
     if (e.attrs.has('srcdoc')) fail(e, 'An <iframe> with srcdoc is not supported.', 'Put its content in the page itself.');
+    if (e.tag === 'meta' && /^\s*refresh\s*$/i.test(e.attrs.get('http-equiv') ?? '') && /(?:javascript|data)\s*:/i.test(e.attrs.get('content') ?? '')) {
+      fail(e, 'This page loads JavaScript through <meta http-equiv="refresh">.', 'Remove it, or use the address of an ordinary page.');
+    }
+    for (const name of ['src', 'data', 'href', 'xlink:href']) {
+      if (!/^(iframe|object|embed|frame|portal)$/.test(e.tag) || !/^\s*(?:data|blob|filesystem):(?!image\/(?:png|jpeg|gif|webp|avif)[;,])/i.test((e.attrs.get(name) ?? '').replace(/[\t\n\r]/g, ''))) continue;
+      fail(e, `A whole page inside a data: address is not supported in <${e.tag}>, because it can contain JavaScript.`, 'Put its content in the page itself.');
+    }
+    if (/^(animate|set|animatetransform|animatemotion)$/i.test(e.tag)) for (const value of e.attrs.values()) {
+      if (/javascript:/i.test(value.replace(/[\s\0-\x1f]/g, ''))) fail(e, 'javascript: links are not supported.', 'Use a <button onclick="..."> instead.');
+    }
     if (e.tag === 'template' && e.attrs.has('shadowrootmode')) fail(e, 'Shadow DOM is not supported.', 'Put the content in the page itself.');
   }
 }
@@ -124,7 +167,8 @@ export function checkOutput(html) {
     if (node.tagName?.toLowerCase() === 'script') throw new Error('Internal error: the compiled page still contains a script');
     for (const { name, value } of node.attrs ?? []) {
       if (/^on/i.test(name)) throw new Error(`Internal error: the compiled page still contains ${name}=""`);
-      if (/^[\0-\x20]*javascript:/i.test(value.replace(/[\t\n\r]/g, ''))) throw new Error('Internal error: the compiled page still contains a javascript: link');
+      const isRefresh = node.tagName === 'meta' && name === 'content' && node.attrs.some(a => a.name === 'http-equiv' && /refresh/i.test(a.value));
+      if (/^[\0-\x20]*javascript:/i.test(value.replace(/[\t\n\r]/g, '')) || (isRefresh && /javascript:/i.test(value)) || (node.tagName === 'iframe' && name === 'src' && /^\s*data:/i.test(value))) throw new Error('Internal error: the compiled page still contains a javascript: link');
     }
     for (const child of [...(node.childNodes ?? []), ...(node.content ? [node.content] : [])]) visit(child);
   };
