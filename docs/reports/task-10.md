@@ -50,7 +50,7 @@ A transparent `<label>` lies over the element. Pressing it presses a hidden butt
 4. Finishing *all* animations also finished a hand-written page's memory. Animations of variables only are left alone.
 
 ## Final results
-Chromium 159, 23 December 2026, `PLAYWRIGHT_BROWSERS_PATH` and `OFFSCRIPT_PLAYWRIGHT` set. `src/` is the same in all of them (commit e37a71a and later).
+Chromium 159, 23 December 2026, `PLAYWRIGHT_BROWSERS_PATH` and `OFFSCRIPT_PLAYWRIGHT` set. `src/` is the same in all of them (commit 5547347 and later).
 
 | Command | Result |
 |---|---|
