@@ -1,6 +1,6 @@
 # Final independent check
 
-Checked: commit 92dd7df, packed tarball `offscript-0.1.0.tgz`, Chromium 159.0.8154.112 headless on Linux, 23 December 2026. The checker built none of it.
+Checked: commit 05e1dbe, packed tarball `offscript-0.1.0.tgz`, Chromium 159.0.8154.112 headless on Linux, 23 December 2026. The checker built none of it.
 
 ## Verdict: NOT ready for the owner's gates
 

@@ -13,7 +13,7 @@
 | `launch/footage/record.js`, `edit.py`, `draft.py` | How they were made |
 
 ## Evidence
-All on the compiler of commit 09139c2.
+All on the compiler of commit f290d38.
 - `npm test`: 586 tests, 586 pass, 585 s.
 - `node --test test/docs.test.js`: 178 pass. "Works" snippets compile without warnings and match the real JavaScript for 60 random events in the simulator, not in a browser. Refused snippets must fail with a hint, on the right line. CSS and HTML excerpts must stand in the compiled page. README sizes are recomputed (the compressed ones are not).
 - `node test/prove.js` with calc, total, ttt, calculator, counter, tictactoe: 300 events x 2 seeds each, no differences.
