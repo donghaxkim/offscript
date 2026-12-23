@@ -75,12 +75,12 @@ The page grows from 1.8 KB to 21 KB (4 KB compressed). Of that, 1.8 KB is your o
 
 | Example | In | Out | Compressed | Shows |
 |---|---|---|---|---|
-| [counter](examples/counter.html) | 1.8 KB | 21.0 KB | 4.0 KB | the smallest one |
-| [calculator](examples/calculator.html) | 4.3 KB | 36.9 KB | 6.6 KB | numbers up to eight digits |
-| [pizza](examples/pizza.html) | 11.5 KB | 48.4 KB | 8.7 KB | a form with checkboxes, radio buttons, a dropdown and a total |
-| [tictactoe](examples/tictactoe.html) | 5.7 KB | 72.3 KB | 11.1 KB | an opponent that wins, blocks and keeps score |
-| [memory](examples/memory.html) | 5.0 KB | 78.1 KB | 12.0 KB | cards shuffled on every visit |
-| [snake](examples/snake.html) | 7.0 KB | 125.0 KB | 15.6 KB | a timer; the snake moves without a click |
+| [counter](examples/counter.html) | 1.8 KB | 21.4 KB | 4.1 KB | the smallest one |
+| [calculator](examples/calculator.html) | 4.3 KB | 37.1 KB | 6.6 KB | numbers up to eight digits |
+| [pizza](examples/pizza.html) | 11.5 KB | 48.8 KB | 8.9 KB | a form with checkboxes, radio buttons, a dropdown and a total |
+| [tictactoe](examples/tictactoe.html) | 5.7 KB | 72.8 KB | 11.2 KB | an opponent that wins, blocks and keeps score |
+| [memory](examples/memory.html) | 5.0 KB | 78.5 KB | 12.2 KB | cards shuffled on every visit |
+| [snake](examples/snake.html) | 7.0 KB | 125.4 KB | 15.7 KB | a timer; the snake moves without a click |
 
 The sizes come from `--report`.
 
