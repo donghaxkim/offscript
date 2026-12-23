@@ -105,8 +105,7 @@ export class RealRun {
       if (attrs.get('type') === 'radio') for (const [other, x] of [...this.elements]) if (other.attrs.get('name') === attrs.get('name')) x.checked = false;
       e.checked = Boolean(value);
     }
-    e.dispatch('input');
-    e.dispatch('change');
+    for (const type of ['input', 'change']) for (let p = e; p; p = p.parentElement) p.dispatch(type, e);
   }
   view(names) {
     return Object.fromEntries(names.map(name => {
@@ -147,7 +146,7 @@ function fakeElement(e, run) {
   const below = f => run.page.elements.filter(x => inside(x) && f(of(x))).map(of);
   const flag = initial => { let v = initial; return { get: () => v, set: x => { v = Boolean(x); }, enumerable: true }; };
   const element = {
-    tag: e.tag, tagName: e.tag.toUpperCase(), page: e, checked: e.attrs.has('checked'), style: fakeStyle(e),
+    tag: e.tag, tagName: e.tag.toUpperCase(), page: e, ...(e.tag === 'input' && { checked: e.attrs.has('checked') }), style: fakeStyle(e),
     get id() { return e.id; }, set id(v) { setAttributeOf(e, 'id', String(v)); }, set value(v) { setAttributeOf(e, 'value', String(v)); },
     appendChild(x) { element.append(x); return x; },
     append(...list) { element.insert(list, false); }, prepend(...list) { element.insert(list, true); },
@@ -180,7 +179,7 @@ function fakeElement(e, run) {
     getAttribute: n => e.attrs.get(n) ?? null, hasAttribute: n => e.attrs.has(n),
     get className() { return [...classes].join(' '); },
     set className(v) { classes.clear(); for (const c of String(v).split(/\s+/)) if (c) classes.add(c); },
-    get innerText() { return shown; }, set innerText(v) { element.textContent = v; },
+    get innerText() { return element.textContent; }, set innerText(v) { element.textContent = v; },
     get innerHTML() { return shown === null ? innerHtmlOf(e) : shown; }, 
     set innerHTML(v) { if (/[<&]/.test(v)) { removeChildren(run.page, e); shown = null; element.addHtml(v, false); } else element.textContent = v; },
     get selectedIndex() { return chosen ?? Math.max(0, options(e).findIndex(o => o.attrs.some(a => a.name === 'selected'))); },

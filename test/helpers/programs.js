@@ -66,6 +66,7 @@ class Writer {
       () => `(${n()} && ${n()})`,
       () => `Number(${this.bool(d - 1)})`,
       () => `Math.sign(${n()})`,
+      () => { const a = this.find('nums'); return a ? `${a.name}.filter(x => x ${this.pick(['<', '>', '==='])} ${n()})${this.pick(['.length', '.reduce((sum, x) => sum + x, 0)', ".map(x => x + 1).reduce((a, b, i) => a + b * i, 1)", ".filter(x => x > 2).length"])}` : n(); },
       () => { const a = this.find('nums'); return a ? `(${a.name}.at(${this.int(-a.size, a.size - 1)}) + ${a.name}.lastIndexOf(${n()}))` : n(); },
       () => { const a = this.find('nums'); return a ? `${a.name}.${this.pick([`indexOf(${n()})`, 'length', `reduce((sum, x) => sum + x, 0)`, `findIndex(x => x > ${n()})`])}` : n(); },
       () => { const w = this.find('maybe'); return w ? `(${w.name} === null ? ${n()} : ${w.name} + 1)` : n(); },
@@ -133,6 +134,7 @@ class Writer {
       () => `${this.text(this.pick(WORDS))} + ${this.num(1)}`,
       () => `(${this.bool(1)} ? ${this.num(1)} : ${this.str(1)})`,
       () => { const w = this.find('maybe'); return w ? this.pick([w.name, `\`\${${w.name}}\``]) : this.num(d); },
+      () => { const a = this.find('nums'); return a ? `${a.name}.filter(x => x > ${this.num(1)}).join('/')` : this.num(d); },
       () => { const a = this.find('nums'); return a ? `${a.name}.join(${this.pick(["'-'", "''", ''])})` : this.num(d); },
       () => `(${this.num(d)} / ${this.pick([2, 4, 8, 10, 100, 1000, 20])})${this.pick(['', '.toFixed(2)', '.toFixed(1)', '.toFixed(3)'])}`,
       () => `(${this.num(1)} * ${this.pick([1.15, 0.35, 2.675, 0.1, 19.99, 0.005])}${this.pick(['', ` + ${this.num(1)} * 1.5`, ' / 3', ' - 0.045'])}).toFixed(${this.int(0, 3)})`,
@@ -286,6 +288,8 @@ class Writer {
       }
       case 'page': {
         if (!this.objects.length || !this.effects) return false;
+        const count = this.find('num', true)?.name;
+        if (!count) return false;
         const e = "$('out0')", v = `(${this.bool(1)} ? `;
         this.line(this.one(
           () => `${e}.className = 'cold' + ${v}' big' : '');`,
@@ -294,13 +298,13 @@ class Writer {
           () => `${e}.style.display = ${v}'none' : '');`,
           () => `${e}.style.color = ${v}'red' : ${e}.style.display === 'none' ? 'blue' : '');`,
           () => `${e}.nextElementSibling.classList.toggle('done');`,
-          () => `count1 = document.querySelectorAll('p.done').length;`,
+          () => `${count} = document.querySelectorAll('p.done').length;`,
           () => `$('echo').textContent = ${this.pick([() => this.small(this.num(1)), () => this.str(1)])()};`,
           () => `$('echo').textContent = ${this.pick([() => this.small(this.num(1)), () => this.str(1)])()};`,
           () => `if ($('echo').textContent === ${this.text(this.pick(['3', '0', ...WORDS]))}) ${e}.classList.toggle('done');`,
-          () => `count1 = $('echo').innerHTML === ${this.str(1)} ? 1 : $('echo').textContent ? 2 : 3;`,
+          () => `${count} = $('echo').innerHTML === ${this.str(1)} ? 1 : $('echo').textContent ? 2 : 3;`,
           () => `$('tally').textContent = (parseInt($('tally').textContent) + ${this.num(1)}) % 50;`,
-          () => `count1 = +$('tally').textContent;`,
+          () => `${count} = +$('tally').textContent;`,
           () => `document.querySelectorAll('.big').forEach((x, i) => { x.classList.remove('big'); x.textContent = i; });`,
         ));
         return false;
@@ -507,6 +511,7 @@ export function randomProgram(seed) {
       }, '});');
     }, '});');
   }
+  if (hasControls && w.chance(0.3)) w.block("document.body.addEventListener('change', e => {", body, '});');
   if (hasControls) {
     w.block(`$('menu').addEventListener('change', () => {`, body, '});');
     if (w.chance(0.5)) w.block(`$('check').onchange = () => {`, body, '};');

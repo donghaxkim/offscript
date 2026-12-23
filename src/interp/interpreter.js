@@ -340,7 +340,7 @@ export class Interpreter extends Machine {
         case 'sel': { const a = visit(t.a, then), b = a && visit(t.b, then); return a && b && this.merge(t.cond, a, b); }
         default: {
           const step = (i, before) => (i === t.parts.length ? then(before) : visit(t.parts[i], s => step(i + 1, before + s)));
-          return step(0, '');
+          return t.t === 'old' ? null : step(0, '');
         }
       }
     };
@@ -544,6 +544,7 @@ export class Interpreter extends Machine {
   /** The values in an array, a list of elements, or a fixed string. */
   itemsOf(value, node) {
     const v = this.asString(this.inside(value, node));
+    if (v.k === 'picked') this.fail(node, 'How many items this list has changes while the page runs, so it cannot be taken apart here.', 'Use its methods: forEach, map, some, find, reduce, join. Or loop over the whole list, with if inside.');
     if (v.k === 'array') return v.items.map(cell => this.read(cell));
     if (v.k === 'str' && isConst(v.node)) return [...this.strings[v.node.value]].map(s => this.string(s));
     this.fail(node, `\`${this.code(node)}\` is ${describe(v)}, not an array.`, 'Use an array here.');
@@ -864,7 +865,7 @@ export class Interpreter extends Machine {
     const value = this.evaluate(node.argument, scope);
     switch (node.operator) {
       case '!': return bool(this.not(this.truthy(value, node.argument)));
-      case '-': return num(this.graph.op('-', this.zero, this.toNumber(value, node.argument)));
+      case '-': return num(this.graph.op('-', this.zero, this.coerce(value, node.argument)));
       case '+': return this.parseNumber(value, node.argument);
       case 'void': return UNDEFINED;
       default: this.fail(node, `\`${node.operator}\` is not supported.`, 'Use Math.trunc() to drop the fraction, and % for remainders.');
@@ -884,6 +885,12 @@ export class Interpreter extends Machine {
       return this.number(n);
     });
     return result ?? this.fail(node, `The compiler cannot tell which texts \`${this.code(node)}\` can be.`, 'Keep the number in a number variable.');
+  }
+
+  /** '4' * 2 is 8: - * / % turn texts into numbers. */
+  coerce(value, node) {
+    const v = this.asString(value);
+    return v.k === 'str' || v.k === 'text' ? this.parseNumber(v, node).node : this.toNumber(value, node);
   }
 
   logical(operator, left, right, node) {
@@ -906,8 +913,8 @@ export class Interpreter extends Machine {
           ? this.textValue(this.joinText([this.toText(x, node.left), this.toText(y, node.right)]))
           : num(op('+', this.toNumber(x, node.left), this.toNumber(y, node.right))))));
       }
-      case '-': case '*': return num(op(operator, this.toNumber(a, node.left), this.toNumber(b, node.right)));
-      case '/': case '%': return this.divide(operator, this.toNumber(a, node.left), this.toNumber(b, node.right), node);
+      case '-': case '*': return num(op(operator, this.coerce(a, node.left), this.coerce(b, node.right)));
+      case '/': case '%': return this.divide(operator, this.coerce(a, node.left), this.coerce(b, node.right), node);
       case '<': return this.compare('lt', a, b, node, node.left, node.right);
       case '<=': return this.compare('le', a, b, node, node.left, node.right);
       case '>': return this.compare('lt', b, a, node, node.right, node.left);
@@ -956,7 +963,10 @@ export class Interpreter extends Machine {
       const s = this.strings[x.node.value], t = this.strings[y.node.value];
       return this.boolean(name === 'lt' ? s < t : s <= t);
     }
-    return bool(this.graph.op(name, this.toNumber(x, nodeA, 'this comparison'), this.toNumber(y, nodeB, 'this comparison')));
+    // A text and a number are compared as numbers; two texts letter by letter.
+    const isText = v => v.k === 'str' || v.k === 'text', isNumber = v => v.k === 'num' || v.k === 'bool';
+    const number = (v, other, at) => (isText(v) && isNumber(other) ? this.coerce(v, at) : this.toNumber(v, at, 'this comparison'));
+    return bool(this.graph.op(name, number(x, y, nodeA), number(y, x, nodeB)));
   }
 
   /** 0/1: a === b (strict) or a == b. */

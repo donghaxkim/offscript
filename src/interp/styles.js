@@ -24,6 +24,11 @@ const colour = group => ({ check: isColour, group });
 const POSITIVE = pattern(LENGTH), ANY = pattern(`auto|-?${LENGTH}`), SIZE = pattern(`auto|${LENGTH}`), LIMIT = pattern(`none|${LENGTH}`);
 const TURN = `rotate\\(-?${NUMBER}(?:deg|turn)\\)|scale\\(${NUMBER}\\)|translate[XY]\\(-?${LENGTH}\\)|translate\\(-?${LENGTH}, ?-?${LENGTH}\\)`;
 
+/** '0 0 40px yellow': two to four lengths and a colour. */
+const splitColour = v => /^(.*?) ((?:rgb|hsl)a?\(.*\)|[^ ]+)$/.exec(v);
+const shadow = { check: v => { const m = splitColour(v); return v === 'none' || Boolean(m) && isColour(m[2]) && new RegExp(`^(?:inset )?-?${LENGTH}(?: -?${LENGTH}){1,2}$`).test(m[1]); } };
+const isLine = v => { const m = splitColour(v); return v === 'none' || Boolean(m) && isColour(m[2]) && new RegExp(`^${LENGTH} (?:solid|dashed|dotted|double)$`).test(m[1]); };
+
 /** What can be set, and to what. `group` names a shorthand: two members of one group on one element are refused. */
 const PROPERTIES = {
   display: words('none block inline inline-block flex inline-flex grid inline-grid contents table'),
@@ -37,6 +42,7 @@ const PROPERTIES = {
   pointerEvents: words('auto none'),
   position: words('static relative absolute fixed sticky'),
   color: colour(), backgroundColor: colour('background'), background: colour('background'), borderColor: colour('border'), outlineColor: colour('outline'),
+  boxShadow: shadow, textShadow: shadow, border: { check: isLine, group: 'border' }, outline: { check: isLine, group: 'outline' },
   opacity: pattern(NUMBER), zIndex: pattern('auto|-?\\d+'), order: pattern('-?\\d+'),
   width: SIZE, height: SIZE, minWidth: SIZE, minHeight: SIZE, maxWidth: LIMIT, maxHeight: LIMIT,
   fontSize: pattern(`xx-small|x-small|small|medium|large|x-large|xx-large|smaller|larger|${LENGTH}`),

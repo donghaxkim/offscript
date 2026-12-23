@@ -35,6 +35,17 @@ export function fixedText(vm, value) {
   return v.k === 'null' ? 'null' : v.k === 'undef' ? 'undefined' : null;
 }
 
+/** list['2'] is list[2]. Indexes from data-index="2" are texts. */
+function indexOfText(vm, key) {
+  if (key.k === 'name') return key;
+  const k = vm.asString(key);
+  if (k.k === 'text' && k.text.t === 'num') return num(k.text.node);
+  if (k.k !== 'str') return key;
+  const ids = vm.choices(k.node);
+  if (!ids || ![...ids].every(id => /^(0|[1-9]\d{0,8})$/.test(vm.strings[id]))) return key;
+  return vm.mapChoices(k.node, id => vm.number(+vm.strings[id]));
+}
+
 export function readMember(vm, object, key, node) {
   const o = vm.inside(object, node.object);
   if (o.k !== 'mixed') return readOne(vm, o, key, node);
@@ -49,15 +60,12 @@ function readOne(vm, object, key, node) {
   const name = nameOf(vm, key);
   switch (object.k) {
     case 'array':
-      if (name === null) return readIndex(vm, object, object.items, key, node);
+      if (name === null) return readIndex(vm, object, object.items, indexOfText(vm, key), node);
       if (name === 'length') return vm.number(object.items.length);
       if (key.k === 'str' && /^\d+$/.test(name)) return object.items[name] ? vm.read(object.items[name]) : UNDEFINED;
       break;
     case 'object': return readObject(vm, object, key, node);
-    case 'matches':
-      if (name === 'length') return num(object.found.reduce((sum, x) => vm.graph.op('+', sum, x.when), vm.zero));
-      matchesMethod(vm, object, name ?? '[...]', [], node);
-      break;
+    case 'picked': return readPicked(vm, object, name, key, node);
     case 'str': case 'text': {
       const s = vm.asString(object);
       if (name === 'length') {
@@ -273,7 +281,8 @@ function writeOne(vm, object, key, value, target, node) {
   switch (object.k) {
     case 'array': {
       if (name === 'length') failGrow(vm, target);
-      if (name !== null) break;
+      key = indexOfText(vm, key);
+      if (name !== null && key.k !== 'num') break;
       if (object.isList) vm.fail(target, 'A list of elements cannot be changed.', 'Copy it first: [...list].');
       failFrozen(vm, object, target);
       writeIndex(vm, object, vm.toNumber(key, target.property, 'an index'), value, target, node);
@@ -422,6 +431,7 @@ function readElement(vm, e, name, key, node) {
     case 'dataset': case 'classList': case 'style': return { k: 'member', name, element: e };
     case 'checked':
       if (isControl(e) && e.tag === 'input') return bool(live(vm, control(vm, e, node)));
+      if (e.tag !== 'input') return UNDEFINED;
       vm.fail(node, '`checked` only exists on checkboxes and radio buttons.', 'Check the id.');
       break;
     case 'selectedIndex':
@@ -473,7 +483,7 @@ function readShownText(vm, e, name, node) {
       cell.value = cell.loadValue;                  // only for the rest of this round, which does not count
       vm.grew = true;
     }
-    value = vm.perAlternative(vm.read(cell), x => (x.k === 'num' ? text({ t: 'num', node: x.node }) : x));
+    value = vm.perAlternative(readable(vm, vm.read(cell), e, node), x => (x.k === 'num' ? text({ t: 'num', node: x.node }) : x));
   }
   const special = name === 'innerHTML' ? /[<>&\u00a0]/ : name === 'innerText' ? /^\s|\s$|[^\S ]|  / : null;
   if (value.k === 'stale') return value;
@@ -488,6 +498,7 @@ function readable(vm, value, e, node) {
       case 'num': return num(t.node);
       case 'str': return str(t.node);
       case 'sel': return vm.merge(t.cond, visit(t.a), visit(t.b));
+      case 'old': return vm.string('');             // only in a round that does not count
       default: {
         const s = vm.asString(text(t));
         return s.k === 'text' ? vm.fail(node, `The program reads the text of ${e.id ? `#${e.id}` : `this <${e.tag}>`} back, but here it becomes a text with a changing number in it.`, 'Keep the value in a variable, and read that instead of the page.') : s;
@@ -675,32 +686,39 @@ const listenersOf = (vm, e, event) => {
  * A click beside the buttons must do nothing, which is checked by running the listener for those elements as well.
  */
 const isAround = (vm, e) => e.isHtml && !['button', 'a', 'label', 'summary', 'select', 'input'].includes(e.tag) && vm.page.elements.some(b => b.tag === 'button' && within(b, e));
-function addDelegate(vm, e, f, isProperty, node) {
-  const list = vm.delegates, old = isProperty ? list.findIndex(d => d.element === e && d.isProperty) : list.findIndex(d => d.element === e && d.value === f && !d.isProperty);
+const isAroundControls = (vm, e, event) => (event === 'change' || event === 'input') && e.isHtml && !isControl(e) && vm.page.elements.some(c => isControl(c) && within(c, e));
+function addDelegate(vm, e, f, isProperty, node, type) {
+  const list = vm.delegates, mine = d => d.element === e && d.type === type && d.isProperty === isProperty, old = list.findIndex(d => mine(d) && (isProperty || d.value === f));
   if (f.k === 'null' && isProperty) { if (old >= 0) list.splice(old, 1); return; }
   if (f.k !== 'function') vm.fail(node, `This needs a function, but gets ${describe(f)}.`, 'Write () => name() or just the function name, without ().');
-  if (old < 0) list.push({ element: e, value: f, isProperty, node, type: 'click' }); else if (isProperty) list[old] = { ...list[old], value: f, node };
+  if (old < 0) list.push({ element: e, value: f, isProperty, node, type }); else if (isProperty) list[old] = { ...list[old], value: f, node };
 }
 /** After the load: gives the buttons these listeners. The click goes from the button outwards. */
 export function spreadDelegates(vm) {
   const depth = e => { let n = 0; for (let p = e; p; p = p.parent) n++; return n; };
   for (const d of [...vm.delegates].sort((a, b) => depth(b.element) - depth(a.element))) {
-    for (const b of vm.page.elements) if (b.tag === 'button' && within(b, d.element)) {
+    if (d.type === 'click') for (const b of vm.page.elements) if (b.tag === 'button' && within(b, d.element)) {
       checkEvent(vm, b, 'click', d.node);
       listenersOf(vm, b, 'click').push({ value: d.value, node: d.node, type: 'click', around: d.element });
+    }
+    if (d.type !== 'click') for (const c of vm.page.elements) if (['input', 'textarea', 'select'].includes(c.tag) && within(c, d.element)) {
+      if (/^(button|submit|reset|hidden|image)$/i.test(c.attrs.get('type') ?? '')) continue;
+      if (!isControl(c)) vm.fail(c.offset, `An element around this <${c.tag}> listens to its changes, and those cannot be seen without JavaScript.`, 'Use checkboxes, radio buttons or a <select>.');
+      control(vm, c, d.node);
+      insertListener(listenersOf(vm, c, 'change'), { value: d.value, node: d.node, type: d.type, around: d.element });
     }
   }
 }
 /** Every place in such an element where a click does not hit a button. */
 export function besideButtons(vm) {
   const inButton = e => { for (let p = e; p; p = p.parent) if (p.tag === 'button') return true; return false; };
-  return vm.delegates.flatMap(d => vm.page.elements.filter(e => (e === d.element || within(e, d.element)) && !inButton(e) && !['script', 'style', 'template'].includes(e.tag)).map(e => ({ ...d, target: e })));
+  return vm.delegates.filter(d => d.type === 'click').flatMap(d => vm.page.elements.filter(e => (e === d.element || within(e, d.element)) && !inButton(e) && !['script', 'style', 'template'].includes(e.tag)).map(e => ({ ...d, target: e })));
 }
 
 /** element.onclick = f. There is one such place per element, and an onclick="" attribute uses it too. */
 export function setListener(vm, e, event, value, node) {
   atLoad(vm, node);
-  if (event === 'click' && isAround(vm, e)) { addDelegate(vm, e, vm.resolve(value), true, node); return; }
+  if (event === 'click' ? isAround(vm, e) : isAroundControls(vm, e, event)) { addDelegate(vm, e, vm.resolve(value), true, node, event); return; }
   checkEvent(vm, e, event, node);
   const type = event;
   if (event === 'input') event = 'change';
@@ -723,7 +741,7 @@ function addListener(vm, e, args, node) {
   atLoad(vm, node);
   if (args.length > 2) checkOptions(vm, args[2], node.arguments[2]);
   let event = eventName(vm, args, node);
-  if (event === 'click' && isAround(vm, e)) { addDelegate(vm, e, vm.resolve(args[1] ?? UNDEFINED), false, node); return; }
+  if (event === 'click' ? isAround(vm, e) : isAroundControls(vm, e, event)) { addDelegate(vm, e, vm.resolve(args[1] ?? UNDEFINED), false, node, event); return; }
   checkEvent(vm, e, event, node);
   const f = vm.resolve(args[1] ?? UNDEFINED), type = event;
   // A checkbox, radio button or list reports `input` right before `change`.
@@ -733,7 +751,7 @@ function addListener(vm, e, args, node) {
   insertListener(list, { value: f, node, type });
 }
 function insertListener(list, entry) {
-  if (!entry.isProperty && list.some(x => !x.isProperty && x.value === entry.value && x.type === entry.type)) return;
+  if (!entry.isProperty && list.some(x => !x.isProperty && x.value === entry.value && x.type === entry.type && x.around === entry.around)) return;
   const at = entry.type === 'input' ? list.findIndex(x => x.type !== 'input') : -1;
   if (at < 0) list.push(entry); else list.splice(at, 0, entry);
 }
@@ -798,7 +816,7 @@ function find(vm, root, selector, all, node) {
       if (d && !all) break;
     }
     const isSure = found.every(x => x.when === vm.one);
-    if (all && !isSure) return { k: 'matches', id: vm.nextId++, found };
+    if (all && !isSure) return picked(vm, found.map(x => ({ when: x.when, value: element(x.element) })), true);
     if (all) { const list = vm.newArray(found.map(x => element(x.element)), node.at); list.isList = true; return list; }
     if (!found.length) return missing(vm, `No element matches "${vm.strings[id]}".`, node, e => vm.page.elements.includes(e) && matches(e, parsed, (x, name) => x.classes.includes(name)));
     // One radio button of a group is always chosen, if one was at the start.
@@ -814,20 +832,77 @@ function isWholeRadioGroup(vm, found, parsed) {
   return Boolean(name) && found.every(isRadio) && parsed.length === 1 && parsed[0].at(-1).parts.every(p => ['checked', 'tag', 'attribute'].includes(p.type)) &&
     vm.page.elements.filter(isRadio).length === found.length && found.some(e => e.attrs.has('checked'));
 }
-/** The elements that match at one moment, when that can change: how many, and forEach. */
-function matchesMethod(vm, { found }, name, args, node) {
-  if (name !== 'forEach') vm.fail(node, `Which elements this list has changes while the page runs, so \`${name}\` is not supported on it.`, 'Use forEach or length. Or find all the elements once at the top, and check each with classList.contains().');
-  let count = vm.zero;
-  for (const { element: e, when } of found) {
-    const d = vm.decide(when);
-    if (d === 0) continue;
-    if (d === undefined) vm.enter(when);
-    vm.call(args[0] ?? UNDEFINED, [element(e), num(count)], node);
-    if (d === undefined) vm.leave();
-    count = vm.graph.op('+', count, when);
+// ---- lists of a length that is not known: what filter() leaves, and what querySelectorAll('.on') finds
+
+/** `items` are { when, value }: each is in the list or not. Such a list can be used at once, but not be remembered. */
+const picked = (vm, items, isList = false) => {
+  const possible = items.map(x => ({ ...x, decided: vm.decide(x.when) })).filter(x => x.decided !== 0);
+  return { k: 'picked', id: vm.nextId++, isList, items: possible.map(({ when, value, decided }) => ({ when: decided ? vm.one : when, value })) };
+};
+const countOf = (vm, items) => items.reduce((sum, x) => vm.graph.op('+', sum, x.when), vm.zero);
+
+function readPicked(vm, list, name, key, node) {
+  if (name === 'length') return num(countOf(vm, list.items));
+  const i = name === null ? vm.toNumber(key, node.property ?? node, 'an index') : null;
+  if (i && isConst(i) && i.value === 0) {
+    const empty = mixed([{ when: vm.one, value: UNDEFINED, outside: { node, message: `\`${vm.code(node)}\` is undefined when the list is empty, and then the next step goes wrong.`, hint: 'Check the length first: if (list.length > 0).' } }]);
+    return list.items.reduceRight((rest, x) => vm.merge(x.when, x.value, rest), empty);
   }
-  return UNDEFINED;
+  failPicked(vm, name === null ? 'an index other than 0' : `\`${name}\``, node);
 }
+const failPicked = (vm, what, node) => vm.fail(node, `How many items this list has changes while the page runs, so ${what} is not supported on it.`, 'Supported: length, [0], forEach, map, filter, some, every, find, includes, reduce, join. Or loop over the whole list, with if inside.');
+
+function pickedMethod(vm, list, name, args, node) {
+  const { items } = list;
+  if (list.isList && name !== 'forEach') failPicked(vm, `\`${name}\``, node);
+  // Calls f for every item that is there, each on its own path. The second argument counts only those.
+  const each = f => {
+    let count = vm.zero;
+    for (const x of items) {
+      if (x.when !== vm.one) vm.enter(x.when);
+      f(x, num(count));
+      if (x.when !== vm.one) vm.leave();
+      count = vm.graph.op('+', count, x.when);
+    }
+  };
+  const call = (value, i) => vm.resolve(vm.call(args[0] ?? UNDEFINED, [value, i], node));
+  switch (name) {
+    case 'forEach': each((x, i) => { call(x.value, i); }); return UNDEFINED;
+    case 'map': { const out = []; each((x, i) => { out.push({ when: x.when, value: call(x.value, i) }); }); return picked(vm, out); }
+    case 'filter': { const out = []; each((x, i) => { out.push({ when: x.when, value: x.value, also: vm.truthy(call(x.value, i), node) }); }); return picked(vm, out.map(x => ({ value: x.value, when: vm.and(x.when, x.also) }))); }
+    case 'some': case 'every': case 'find': {
+      if (args[0]?.k === 'function') { let changes = false; walk(args[0].node, n => { if (/^(Assignment|Update)Expression$/.test(n.type)) changes = true; }); if (changes) failPicked(vm, `\`${name}\` with a function that changes something`, node); }
+      const hits = [];
+      each((x, i) => { hits.push([x, vm.truthy(call(x.value, i), node)]); });
+      if (name === 'every') return bool(vm.not(hits.reduce((sum, [x, hit]) => vm.or(sum, vm.and(x.when, vm.not(hit))), vm.zero)));
+      if (name === 'some') return bool(hits.reduce((sum, [x, hit]) => vm.or(sum, vm.and(x.when, hit)), vm.zero));
+      return hits.reduceRight((rest, [x, hit]) => vm.merge(vm.and(x.when, hit), x.value, rest), UNDEFINED);
+    }
+    case 'includes': return bool(items.reduce((sum, x) => vm.or(sum, vm.and(x.when, vm.same(x.value, args[0] ?? UNDEFINED, node, true))), vm.zero));
+    case 'reduce': {
+      if (args.length < 2) vm.fail(node, 'reduce needs a starting value for a list that can be empty.', 'Write .reduce(f, 0).');
+      let total = args[1];
+      each((x, i) => {
+        const next = vm.resolve(vm.call(args[0], [total, x.value, i], node));
+        total = vm.merge(x.when, next, total);
+      });
+      return vm.resolve(total);
+    }
+    case 'join': {
+      const separator = args[0] ? vm.toText(args[0], node) : { t: 'lit', s: ',' }, nothing = { t: 'lit', s: '' };
+      const parts = [];
+      let before = vm.zero;                         // is there an item in front?
+      for (const x of items) {
+        const shown = vm.toText(vm.perAlternative(x.value, v => (v.k === 'undef' || v.k === 'null' ? vm.string('') : v)), node);
+        parts.push(vm.selectText(vm.and(x.when, before), separator, nothing), vm.selectText(x.when, shown, nothing));
+        before = vm.or(before, x.when);
+      }
+      return vm.textValue(vm.joinText(parts));
+    }
+  }
+  failPicked(vm, `\`${name}\``, node);
+}
+
 function byId(vm, argument, node) {
   const s = argument && vm.asString(vm.inside(argument, node.arguments[0]));
   if (!s || s.k === 'num') vm.fail(node, 'getElementById needs the id as text.', "Write getElementById('name').");
@@ -870,7 +945,7 @@ export function callMethod(vm, { object, key }, node, scope, args) {
       case 'array': return arrayMethod(vm, o, name, args, node);
       case 'object': return objectMethod(vm, o, name, key, args, node);
       case 'inner': return innerMethod(vm, o.target, name, args, node);
-      case 'matches': return matchesMethod(vm, o, name, args, node);
+      case 'picked': return pickedMethod(vm, o, name, args, node);
       case 'element': return elementMethod(vm, o.element, name, args, node);
       case 'member':
         if (o.name === 'classList') return classMethod(vm, o.element, name, args, node);
@@ -1166,12 +1241,9 @@ function arrayMethod(vm, array, name, args, node, self = array) {
     case 'some': case 'every': case 'find': case 'findIndex': return search(vm, array, name, callback, node);
     case 'filter': {
       const kept = [];
-      for (let i = 0, n = items.length; i < n; i++) {
-        const value = vm.read(items[i]), d = vm.decide(vm.truthy(callback(value, i), node));
-        if (d === undefined) vm.fail(node, 'The length of this filtered array is not fixed.', 'Count or handle the matching items in a for loop with if.');
-        if (d) kept.push(value);
-      }
-      return fresh(kept);
+      for (let i = 0, n = items.length; i < n; i++) { const value = vm.read(items[i]); kept.push({ value, when: vm.truthy(callback(value, i), node) }); }
+      const list = picked(vm, kept);
+      return list.items.every(x => x.when === vm.one) ? fresh(list.items.map(x => x.value)) : list;
     }
     case 'reduce': {
       let i = 0, total = args[1];

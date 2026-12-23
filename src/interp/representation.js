@@ -68,6 +68,7 @@ export class CellRepresentation extends Representation {
     for (const x of list) {
       if (x.value.k === 'text') vm.fail(cell.at, `\`${cell.name}\` would have to remember text built from a changing number.`, 'Remember the number instead, and build the text where you set textContent.');
       if (x.value.k === 'num' && !vm.isWhole(x.value.node)) vm.fail(cell.at, `\`${cell.name}\` would have to remember a fraction. Only whole numbers can be remembered.`, 'Round it: Math.floor(...) or Math.round(...). For money, count in cents.');
+      if (x.value.k === 'picked') vm.fail(cell.at, `\`${cell.name}\` would have to remember a list whose length changes.`, 'Keep the whole list, and mark in each item whether it counts: { name: \'x\', removed: false }. Filter where you show it.');
       if (!isScalar(x.value) && !['undef', 'null'].includes(x.value.k) && !(['element', 'native', 'timer'].includes(x.value.k) || x.value.permanent)) {
         vm.fail(cell.at, `\`${cell.name}\` cannot remember ${describe(x.value)} made inside a handler.`, 'Make it once at the top, and change its values.');
       }

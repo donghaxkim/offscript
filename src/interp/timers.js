@@ -212,6 +212,8 @@ export function guessed(vm, timer) {
 }
 export function nextGuess(vm, timer) {
   const cells = vm.loadCells.filter(c => c.loadValue?.k === 'bool' && vm.representations.has(c) && !vm.timers.some(t => t.active === c));
+  // Or a button is disabled while the timer runs.
+  for (const cell of vm.slots.values()) if (cell.loadValue.k === 'bool' && cell.written) cells.push(cell);
   const options = [
     ...[...timer.holders].filter(c => vm.persistent.has(c)).map(cell => ({ kind: 'is', cell })),
     ...cells.flatMap(cell => [{ kind: 'yes', cell }, { kind: 'no', cell }]),

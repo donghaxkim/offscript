@@ -38,6 +38,13 @@ const REFUSED = {
   '20-connect-four': [/Clicks on <div>/, 'can be done with <button>'],
 };
 
+/** Ten more, written when the work on the first twenty was done. 2 of them compiled at that moment. */
+const SECOND = {
+  '01-tictactoe': {}, '04-counter-list': { warns: [/when the list is empty/] }, '05-carousel': {}, '06-guess-number': {}, '07-settings': {}, '08-lamp': {},
+  '09-simon-colours': { warns: [EARLY] }, '10-expense-tabs': {},
+};
+const SECOND_REFUSED = { '02-calculator': [/Typed text/, 'never: eval, and a text field as display'], '03-memory': [/setTimeout/, 'needs setTimeout'] };
+
 const files = readdirSync(new URL('./wild/', import.meta.url)).filter(f => f.endsWith('.html')).map(f => f.slice(0, -5)).sort();
 const read = name => readFileSync(new URL(`./wild/${name}.html`, import.meta.url), 'utf8');
 
@@ -45,7 +52,7 @@ test('every app is in one of the two lists', () => assert.deepEqual([...Object.k
 
 /** The refused apps, changed as the messages say. This checks that the hints lead somewhere. */
 const HINTED = { '01-todo': {}, '08-star-rating': {}, '11-hangman': {}, '13-pomodoro': { warns: [EARLY] }, '16-seat-picker': {}, '20-connect-four': {} };
-const all = [...Object.entries(WORKS), ...Object.entries(HINTED).map(([name, x]) => [`hinted/${name}`, x])];
+const all = [...Object.entries(WORKS), ...Object.entries(HINTED).map(([name, x]) => [`hinted/${name}`, x]), ...Object.entries(SECOND).map(([name, x]) => [`second/${name}`, x])];
 
 for (const [name, { hides = '', warns = [] }] of all) test(`${name} compiles, and 200 random events give the same`, () => {
   const html = read(name), page = parsePage(html), { sources } = interpret(page);
@@ -58,7 +65,7 @@ for (const [name, { hides = '', warns = [] }] of all) test(`${name} compiles, an
   if (difference) { delete difference.model; assert.fail(JSON.stringify(difference)); }
 });
 
-for (const [name, [message, why]] of Object.entries(REFUSED)) test(`${name} is refused with a place and a hint (${why})`, () => {
+for (const [name, [message, why]] of [...Object.entries(REFUSED), ...Object.entries(SECOND_REFUSED).map(([n, x]) => [`second/${n}`, x])]) test(`${name} is refused with a place and a hint (${why})`, () => {
   assert.throws(() => compile(read(name)), e => e instanceof CompileError && e.line > 0 && e.hint.length > 10 && message.test(e.message));
 });
 

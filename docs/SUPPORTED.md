@@ -117,7 +117,7 @@ A text can be stored and compared if the compiler can list everything it can be,
 | On | Works |
 |---|---|
 | `Math` | `floor` `ceil` `trunc` `round` `abs` `sign` `min` `max` `random` `PI`, and `pow` of a whole number with a fixed power up to 4 |
-| Arrays | index, `length`, `forEach` `map` `some` `every` `find` `findIndex` `reduce` `includes` `indexOf` `join` `slice` `concat` `fill` `at` `reverse` `flat` `flatMap` `entries`; `sort((a, b) => a - b)`; `filter` when the length of the result is known; `push` while the array is first being filled |
+| Arrays | index, `length`, `forEach` `map` `some` `every` `find` `findIndex` `reduce` `includes` `indexOf` `join` `slice` `concat` `fill` `at` `reverse` `flat` `flatMap` `entries`; `sort((a, b) => a - b)`; `filter`, whose result has `length`, `[0]`, `forEach` `map` `filter` `some` `every` `find` `includes` `reduce` `join`; `push` while the array is first being filled |
 | `Object` | `keys` `values` `entries` `assign`; `freeze` while the page loads; `hasOwnProperty` on an object |
 | Numbers | `toFixed` with 0 to 3 digits, `toString` |
 | Texts that can only be one of a few | `toUpperCase` `toLowerCase` `trim` `charAt` `at` `slice` `substring` `includes` `startsWith` `endsWith` `indexOf` `repeat` `replace` `length` |
@@ -205,7 +205,7 @@ In the last column, code that ends in `;` is tested too.
 | Arrays that change length | `list.push(n);` | Make the array full-size at the start and keep a counter: `if (n < list.length) { list[n] = 1; n++; }` |
 | `pop` `shift` `unshift` `splice` | `list.pop();` | The same counter: `if (n > 0) n--;` |
 | `sort` without a function, on numbers that change | `list.sort();` | Say how to compare: `list.sort((a, b) => a - b);` This works for up to 12 values that change. |
-| `filter` when the result can have any length | `$('out').textContent = list.filter(x => x > n).length;` | Count: `let found = 0; for (const x of list) if (x > n) found++; $('out').textContent = found;` |
+| Remembering what `filter` leaves | `first = list.filter(x => x > n);` | Use it at once: `$('out').textContent = list.filter(x => x > n).length;` Or mark each item: `const items = [{ name: 'tea', gone: false }]; items[0].gone = n > 3;` |
 | `Map` and `Set` | `const seen = new Set();` | An array of true and false: `const seen = [false, false, false];` |
 
 ### Statements, functions and operators
@@ -232,7 +232,7 @@ In the last column, code that ends in `;` is tested too.
 | Adding elements in a handler | `document.createElement('li');` | Make as many as you will ever need at the start, and hide the ones not in use. |
 | Removing elements | `$('note').remove();` | `$('note').hidden = true;` |
 | A style that can have many values | `$('note').style.width = n + '%';` | A few steps: `$('note').style.width = ['0%', '25%', '50%', '75%', '100%'][Math.min(4, Math.floor(n / 2))];` |
-| Unusual styles | `$('note').style.boxShadow = 'none';` | A class: `$('note').classList.toggle('flat', n > 5);` |
+| Unusual styles | `$('note').style.clipPath = 'none';` | A class: `$('note').classList.toggle('flat', n > 5);` |
 | Reading `className` | `if ($('note').className === 'red') n++;` | `if ($('note').classList.contains('red')) n++;` |
 | Other attributes | `$('note').setAttribute('title', 'x');` | `hidden`, `disabled` or a class. |
 | Classes on `<body>` or `<html>` | `document.body.classList.toggle('dark');` | Put one `<div>` around everything: `$('card').classList.toggle('dark');` |

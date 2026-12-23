@@ -25,7 +25,7 @@ export function kindOf(value) {
   switch (value.k) {
     case 'array': return `array:${value.id}`;
     case 'object': return `object:${value.id}`;
-    case 'matches': return `matches:${value.id}`;
+    case 'picked': return `picked:${value.id}`;
     case 'timer': return `timer:${value.timer.id}`;
     case 'element': return `element:${value.element.key}`;
     case 'function': return `function:${value.id}`;
@@ -75,6 +75,7 @@ export function describe(value) {
     case 'array': return value.isList ? 'a list of elements' : 'an array';
     case 'object': return 'an object';
     case 'timer': return 'a timer';
+    case 'picked': return 'a list whose length changes';
     case 'element': return 'an element';
     case 'function': case 'native': return 'a function';
     case 'mixed': return [...new Set(value.alternatives.map(x => describe(x.value)))].join(' or ');
