@@ -19,16 +19,26 @@ function check(seed) {
   const where = `Repeat with SEED=${seed}\n${html.split('\n').map((l, i) => `${i + 1}  ${l}`).join('\n')}`;
   let difference;
   try { difference = compare(html, script); }
-  catch (e) { assert.fail(`${e.name} at line ${e.line}: ${e.message}\n${e.hint ?? e.stack}\n${where}`); }
+  catch (e) {
+    // The one refusal random programs may run into: the compiler could not prove that list[i] = [0, 0] leaves no
+    // two places with the same array. That is an honest error, but it must stay rare.
+    if (/ends up sharing its array/.test(e.message)) return 'refused';
+    assert.fail(`${e.name} at line ${e.line}: ${e.message}\n${e.hint ?? e.stack}\n${where}`);
+  }
   if (difference) { delete difference.model; assert.fail(`${JSON.stringify(difference)}\n${where}`); }
+  return 'same';
 }
 
 test(`${count} random programs behave like their JavaScript`, t => {
-  for (let seed = first; seed < first + count; seed++) check(seed);
-  t.diagnostic(`${count} programs from seed ${first}, ${EVENTS} events each`);
+  let refused = 0;
+  for (let seed = first; seed < first + count; seed++) if (check(seed) === 'refused') refused++;
+  t.diagnostic(`${count} programs from seed ${first}, ${EVENTS} events each, ${refused} refused`);
+  assert.ok(refused <= count / 500, `${refused} programs were refused`);
 });
 
 // Programs that once went wrong, found by this test.
-//    6 null === null was false        47 a text id that is just a condition       444 a branch missed changes to an array
-//  518 random start of a page part   4540 lists multiplied and took forever     4107 looping over one of two arrays
-for (const seed of only === null ? [6, 47, 444, 518, 4107, 4540] : []) test(`regression: program ${seed}`, () => check(seed));
+// null === null was false; a text id that is only a condition; changes to an array lost in a later branch;
+// a page part that starts at random; looping over one of two arrays; arrays that multiplied until it hung.
+// The generator has grown since, so these numbers now give other programs. The bugs themselves are tested by name
+// in interp.test.js; these stay as extra samples.
+for (const seed of only === null ? [6, 47, 444, 518, 996, 4107, 4540] : []) test(`regression: program ${seed}`, () => { assert.equal(check(seed), 'same'); });

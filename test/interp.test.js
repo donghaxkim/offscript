@@ -70,6 +70,9 @@ const SAME = {
   // arrays
   'reading and writing by an unknown index': `const list = [5, 6, 7]; let i = 0; $('a').onclick = () => { i = (i + 1) % 3; list[i] += i; if (list[i] > 40) list[i] = 0; show(list[i] + ':' + list.join('-')); };`,
   'reading outside an array is undefined': `const g = [0, 1, 0]; let i = -2; $('a').onclick = () => { i++; if (i > 5) i = -3; show([g[i] === 0, g[i] === 1, g[i] === undefined, g[i] ? 'on' : 'off', !g[i]].join()); $('two').textContent = g[i]; $('three').textContent = 'v' + g[i]; };`,
+  'a new array changed in a later branch': `let list = [1, 2, 3], n = 0; $('a').onclick = () => { n = (n + 1) % 5; if (n > 1) list = [n, n, n]; if (n > 2) { if (n === 3) return; list.fill(7); } show(list.join()); };`,
+  'looping over one of two arrays, again and again': `let list = [1, 2, 3], n = 0; $('a').onclick = () => { n = (n + 1) % 5; for (let k = 0; k < 12; k++) if (n > k % 4) list = list.map(x => (x + k) % 7); let sum = 0; for (const x of list) sum += x; show(sum); };`,
+  'a text variable with two values': `let s = ''; $('a').onclick = () => { s = s === '' ? 'only' : ''; show(s + '!'); $('two').textContent = s; };`,
   'two-dimensional arrays': `const grid = [[1, 2], [3, 4]]; let r = 0; $('a').onclick = () => { r = 1 - r; grid[r][1 - r] += r + 1; if (grid[r][1 - r] > 50) grid[r] = [0, 0]; show(grid[0].join() + '|' + grid[1].join()); };`,
   'a new array in the old variable': `let list = [1, 2, 3]; $('a').onclick = () => { list = list.map(x => x * 2 % 11); show(list.join()); }; $('b').onclick = () => { if (list[0] > 4) list = [7, 7, 7]; list[1] = 0; show(list[0]); };`,
   'array methods': `let list = [3, 9, 4]; $('a').onclick = () => { list[1] = (list[1] + 5) % 12; show([list.includes(4), list.indexOf(4), list.some(x => x > 8), list.every(x => x < 12), list.findIndex(x => x > 3), list.find(x => x > 3), list.reduce((a, b) => a + b), list.slice(1).length, list.concat([1], 2).join('')].join(' ')); };`,

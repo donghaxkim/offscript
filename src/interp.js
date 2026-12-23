@@ -509,7 +509,7 @@ class Analysis extends Interpreter {
     const boot = this.seed ? this.bootChanges() : new Map();
     if ([...boot].some(([id]) => order.has(id))) {
       events.push(boot);
-      sources.push({ kind: 'boot', ev: events.length });
+      sources.push({ kind: 'boot', ev: events.length, args: [] });
     }
     for (const kind of ['click', 'change', 'timer']) {
       const found = [];
