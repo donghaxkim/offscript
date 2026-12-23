@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>offscript: JavaScript apps that run with JavaScript off</title>
+<meta name="description" content="A compiler that turns a small app written in ordinary JavaScript into a page of only HTML and CSS. This page is one of them.">
+<meta name="theme-color" content="#ffb0c8">
+<style>
+* { box-sizing: border-box; margin: 0; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+body { background: #ffb0c8; color: #17206b; font: 18px/1.5 "Avenir Next", "Segoe UI", Inter, Roboto, sans-serif; }
+h1, h2, h3, .name { font-family: "Arial Black", "Archivo Black", "Segoe UI Black", Inter, sans-serif; font-weight: 900; text-wrap: balance; }
+h2 { font-size: clamp(30px, 4.4vw, 54px); line-height: 1.02; letter-spacing: -.045em; }
+h3 { font-size: 21px; line-height: 1.2; letter-spacing: -.02em; }
+a { color: inherit; text-underline-offset: 3px; }
+a:hover { text-decoration-thickness: 3px; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: .9em; }
+a:focus-visible, button:focus-visible, pre:focus-visible { outline: 4px solid currentColor; outline-offset: 3px; }
+.band { padding: clamp(56px, 9vw, 112px) clamp(20px, 5vw, 72px); }
+.lead { max-width: 60ch; margin-top: 18px; }
+.push { display: inline-block; border: 0; border-radius: 8px; padding: 15px 20px; background: #17206b; color: #fff; box-shadow: 0 5px 0 #c96f8c;
+  font: 700 18px/1.2 "Avenir Next", "Segoe UI", Inter, Roboto, sans-serif; text-decoration: none; cursor: pointer; touch-action: manipulation;
+  transition: transform .06s, box-shadow .06s; }
+.push:active { transform: translateY(4px); box-shadow: 0 1px 0 #c96f8c; }
+
+/* First screen: the right half of the window is the board, and its lines run off the edges. */
+.top { display: grid; min-height: 100vh; min-height: 100svh; grid-template: auto auto auto 1fr auto / minmax(0, 1fr) min(56vw, 100vh);
+  grid-template-areas: "bar board" "claim board" "check board" ". board" "score board"; }
+.bar { grid-area: bar; display: flex; gap: 20px; align-items: baseline; padding: 22px 32px 0 clamp(20px, 3vw, 56px); font-size: 16px; }
+.name { margin-right: auto; font-size: 20px; letter-spacing: -.04em; }
+.claim { grid-area: claim; padding: 24px 32px 0 clamp(20px, 3vw, 56px); }
+h1 { font-size: clamp(34px, 4.3vw, 84px); line-height: .98; letter-spacing: -.055em; }
+.claim p { max-width: 46ch; margin-top: 16px; }
+.check { grid-area: check; max-width: 640px; padding: 18px 32px 0 clamp(20px, 3vw, 56px); font-size: 16px; line-height: 1.45; }
+.check ol { padding-left: 20px; margin: 4px 0; }
+.score { grid-area: score; padding: 14px 32px 26px clamp(20px, 3vw, 56px); }
+#status { font: 900 28px/1.2 "Arial Black", "Archivo Black", "Segoe UI Black", Inter, sans-serif; letter-spacing: -.04em; }
+.foot { display: grid; grid-template-columns: repeat(3, auto) 1fr; gap: 20px; align-items: center; margin-top: 6px; }
+dt { font-size: 15px; line-height: 1.3; }
+dd { font-size: 28px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.foot .push { justify-self: end; white-space: nowrap; }
+.board { grid-area: board; display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); gap: 14px; height: 100vh; height: 100svh; min-height: 540px; max-height: 1100px; background: #17206b; }
+.cell { border: 0; background: #ffb0c8; color: #17206b; cursor: pointer; touch-action: manipulation; display: grid; place-items: center;
+  font: 900 min(17vw, 25vh, 270px)/1 "Arial Black", "Archivo Black", "Segoe UI Black", Inter, sans-serif; transition: background .2s; }
+@media (hover: hover) { .cell:hover { background: #ffc5d6; } }
+.cell:active { background: #ff98b7; }
+.cell:focus-visible { outline: 6px solid #17206b; outline-offset: -20px; }
+.cell span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); font-size: 1px; }
+.cell b { transform: scale(.3); }
+.cell.taken b { transform: none; transition: transform .18s cubic-bezier(.3, 1.8, .6, 1); }
+.cell.o { color: #c4122f; }
+.cell.win { background: #17206b; color: #fff; }
+
+/* The same three things, in both languages */
+.pairs { background: #17206b; color: #fff; }
+.pair { display: grid; grid-template-columns: 5fr 7fr; gap: 14px 40px; margin-top: 48px; }
+.pair h3 { grid-column: 1 / -1; color: #ffb0c8; }
+.pair p { margin-bottom: 8px; font-size: 16px; }
+pre { overflow-x: auto; padding: 18px; font: 15px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+pre span { white-space: nowrap; }
+.js { background: #fff; color: #17206b; }
+.css { background: #ffb0c8; color: #17206b; }
+.pairs .lead a { color: #ffb0c8; }
+
+/* Slow motion */
+.memory { background: #ffc61a; color: #000; }
+.memory .push { min-width: 170px; background: #000; color: #ffc61a; box-shadow: 0 5px 0 #a87b00; }
+.memory .push:active { box-shadow: 0 1px 0 #a87b00; }
+.run { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; margin-top: 30px; }
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); list-style: none; margin-top: 30px; padding: 0; border: 6px solid #000; }
+.steps li { display: grid; grid-template-rows: auto auto 1fr; gap: 10px; padding: 22px 20px 24px; transition: background .15s; }
+.steps li + li { border-left: 6px solid #000; }
+.steps li.now { background: #000; color: #fff; }
+.steps output { order: -1; font-size: clamp(40px, 6vw, 84px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; font-family: Bahnschrift, "DIN Alternate", "Franklin Gothic Medium", "Fira Sans", Roboto, sans-serif; }
+.steps p { font-size: 16px; }
+
+/* The other demos, each in its own colour */
+.others { background: #fff; padding-bottom: 0; }
+.others .lead { margin-bottom: 44px; }
+.tiles { display: grid; grid-template-columns: repeat(6, 1fr); margin-inline: calc(-1 * clamp(20px, 5vw, 72px)); }
+.tile { grid-column: span 2; position: relative; display: flex; flex-direction: column; min-width: 0; }
+.tile.wide { grid-column: span 3; }
+.tile img { display: block; width: 100%; height: clamp(260px, 32vw, 460px); object-fit: cover; object-position: 50% 0; }
+.say { flex: 1; padding: 20px 24px 28px; }
+.say p { margin: 4px 0 10px; font-size: 16px; }
+.say a { display: inline-block; margin-right: 18px; padding: 6px 0; font-weight: 700; }
+.pizza { background: #c9261a; color: #fff; } .snake { background: #0d5c3b; color: #fff; }
+.counter { background: #ffc61a; color: #000; } .calculator { background: #b8c3c8; color: #000; } .pairsgame { background: #1642c8; color: #fff; }
+
+/* Plain facts */
+.facts { background: #fff; }
+.facts .cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 36px 48px; margin-top: 36px; }
+.facts ul { margin-top: 10px; padding-left: 20px; }
+.facts li + li, .facts h3 ~ p { margin-top: 8px; }
+.facts .cost { margin-top: 40px; }
+
+.thanks { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 64px; }
+.thanks ul { margin-top: 20px; padding: 0; list-style: none; }
+.thanks li + li { margin-top: 12px; }
+.last { background: #17206b; color: #fff; }
+.last h2 { max-width: 16ch; font-size: clamp(38px, 7.4vw, 112px); }
+.last .push { margin-top: 30px; background: #ffb0c8; color: #17206b; font-size: 22px; }
+.last footer { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 72px; font-size: 16px; }
+
+@media (max-width: 820px) {
+  body { font-size: 17px; }
+  .top { min-height: 0; grid-template: auto / minmax(0, 1fr); grid-template-areas: "bar" "claim" "board" "score" "check"; }
+  .bar { padding: 14px 20px 0; }
+  .claim { padding: 14px 20px 16px; }
+  .claim p { margin-top: 10px; font-size: 16px; line-height: 1.4; }
+  h1 { font-size: clamp(26px, 8.1vw, 66px); line-height: 1.04; }
+  .board { height: auto; min-height: 0; max-height: none; aspect-ratio: 1; gap: 9px; }
+  .cell { font-size: 25vw; }
+  .cell:focus-visible { outline-offset: -12px; }
+  .score { padding: 12px 20px 20px; }
+  .foot { gap: 14px; }
+  .foot .push { padding-inline: 14px; font-size: 17px; }
+  .check { padding: 0 20px 36px; }
+  .pair, .thanks, .facts .cols { grid-template-columns: minmax(0, 1fr); }
+  .steps { grid-template-columns: minmax(0, 1fr); }
+  .steps li { grid-template: auto 1fr / 92px minmax(0, 1fr); gap: 4px 12px; padding: 16px; }
+  .steps li + li { border-left: 0; border-top: 6px solid #000; }
+  .steps output { grid-row: 1 / 3; font-size: 40px; }
+  .tile, .tile.wide { grid-column: 1 / -1; }
+  .tile img { height: auto; aspect-ratio: 4 / 3; }
+  pre { padding: 14px; font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .cell b { transform: none; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <nav class="bar" aria-label="Main">
+    <span class="name">offscript</span>
+    <a href="playground.html">Playground</a>
+    <!--if REPO--><a href="{{REPO}}">Source code</a><!--/if-->
+  </nav>
+  <div class="claim">
+    <h1>Turn off JavaScript. <br>This game still&nbsp;works.</h1>
+    <p>offscript takes a small app written in ordinary JavaScript and gives you a page of only HTML and CSS that behaves the same. You are looking at one.</p>
+  </div>
+  <div class="board">
+    <button class="cell"><span>Top left</span><b></b></button>
+    <button class="cell"><span>Top middle</span><b></b></button>
+    <button class="cell"><span>Top right</span><b></b></button>
+    <button class="cell"><span>Middle left</span><b></b></button>
+    <button class="cell"><span>Centre</span><b></b></button>
+    <button class="cell"><span>Middle right</span><b></b></button>
+    <button class="cell"><span>Bottom left</span><b></b></button>
+    <button class="cell"><span>Bottom middle</span><b></b></button>
+    <button class="cell"><span>Bottom right</span><b></b></button>
+  </div>
+  <div class="check">
+    <strong>Don’t take our word for it</strong>
+    <ol>
+      <li>In Chrome, click the icon left of the address, then Site settings, and set JavaScript to Block.</li>
+      <li>Reload and play.</li>
+      <li>View the source and search for <code>&lt;script</code>. It finds nothing.</li>
+    </ol>
+    <a href="check.html">Is my JavaScript off?</a> This page can’t tell you, because that takes JavaScript.
+  </div>
+  <div class="score">
+    <p id="status" role="status"></p>
+    <dl class="foot">
+      <div><dt>You</dt><dd id="wins"></dd></div>
+      <div><dt>Computer</dt><dd id="losses"></dd></div>
+      <div><dt>Draws</dt><dd id="draws"></dd></div>
+      <button class="push" onclick="newGame()">New game</button>
+    </dl>
+  </div>
+</header>
+<main>
+<section class="band pairs">
+  <h2>You write JavaScript. It ships as CSS.</h2>
+  <p class="lead">These lines are from the <a href="demos/pizza.html">pizza order form</a>. The CSS is copied from the compiled page, not tidied up. <code>--s</code> is a value the page remembers, <code>--n</code> is what it becomes next, and <code>--t</code> is a step in between.</p>
+  <div class="pair">
+    <h3>Add one pizza, up to nine</h3>
+    <div><p>JavaScript, by hand</p><pre class="js" tabindex="0">{{JS_1}}</pre></div>
+    <div><p>CSS, by offscript</p><pre class="css" tabindex="0">{{CSS_1}}</pre></div>
+  </div>
+  <div class="pair">
+    <h3>Choose the words on the deal button</h3>
+    <pre class="js" tabindex="0">{{JS_2}}</pre>
+    <pre class="css" tabindex="0">{{CSS_2}}</pre>
+  </div>
+  <div class="pair">
+    <h3>Work out the bill</h3>
+    <pre class="js" tabindex="0">{{JS_3}}</pre>
+    <pre class="css" tabindex="0">{{CSS_3}}</pre>
+  </div>
+</section>
+
+<section class="band memory">
+  <h2>How can CSS remember a number?</h2>
+  <p class="lead">CSS has no “add one”. A value that depends on itself is thrown away. So the new number takes a detour through two paused animations. Here is one press, slowed down.</p>
+  <div class="run"><button class="push" id="advance"></button><p id="caption" role="status"></p></div>
+  <ol class="steps">
+    <li class="step"><h3>The press flips a switch</h3><output id="switch"></output><p>Every button opens or closes an invisible popover, which HTML can do by itself. CSS compares it with the last position it dealt with.</p></li>
+    <li class="step"><h3>A formula finds the new value</h3><output id="formula"></output><p>It reads the old number and which switch flipped. The old number stays where it is for now.</p></li>
+    <li class="step"><h3>An animation copies it</h3><output id="copy"></output><p>It runs for an instant and is paused again. A paused animation keeps showing the value it stopped on.</p></li>
+    <li class="step"><h3>A second one puts it back</h3><output id="shown"></output><p>The copy replaces the old number. Both animations rest until the next press.</p></li>
+  </ol>
+</section>
+
+<section class="band others">
+  <h2>Five more, no JavaScript in any of them</h2>
+  <p class="lead">Each one is an ordinary web page first and a compiled page second. Play it, or open its source in the playground and change it.</p>
+  <div class="tiles">
+    <article class="tile wide pizza"><img src="img/pizza.png" width="1200" height="900" loading="lazy" alt="A pizza with pepperoni and mushrooms next to a form for size and toppings"><div class="say"><h3>Pizza order</h3><p>Prices, a two-pizza deal, a receipt. The boring kind of app.</p><a href="demos/pizza.html">Order one</a><a href="playground.html#example=pizza">Start from this</a></div></article>
+    <article class="tile wide snake"><img src="img/snake.png" width="1200" height="900" loading="lazy" alt="A blue snake on a green checkered field"><div class="say"><h3>Snake</h3><p>It keeps moving between your clicks, on a CSS timer.</p><a href="demos/snake.html">Play Snake</a><a href="playground.html#example=snake">Start from this</a></div></article>
+    <article class="tile counter"><img src="img/counter.png" width="1200" height="1100" loading="lazy" alt="The number 7 above a large plus one button"><div class="say"><h3>Counter</h3><p>The smallest one. Read this source first.</p><a href="demos/counter.html">Count</a><a href="playground.html#example=counter">Start from this</a></div></article>
+    <article class="tile calculator"><img src="img/calculator.png" width="1200" height="1100" loading="lazy" alt="A calculator showing 5535"><div class="say"><h3>Calculator</h3><p>Up to eight digits, so no list of prepared answers.</p><a href="demos/calculator.html">Calculate</a><a href="playground.html#example=calculator">Start from this</a></div></article>
+    <article class="tile pairsgame"><img src="img/memory.png" width="1200" height="1100" loading="lazy" alt="Rows of patterned cards with two turned over"><div class="say"><h3>Memory</h3><p>CSS shuffles the cards when the page loads.</p><a href="demos/memory.html">Find pairs</a><a href="playground.html#example=memory">Start from this</a></div></article>
+  </div>
+</section>
+
+<section class="band facts">
+  <h2>What works, and what doesn’t</h2>
+  <div class="cols">
+    <div><h3>Works</h3><ul>
+      <li>Whole numbers, true and false, fixed texts, arrays of a fixed length</li>
+      <li><code>if</code>, loops, functions, <code>Math.random()</code></li>
+      <li>Clicks on buttons, checkboxes, radio buttons, dropdowns</li>
+      <li>One timer, 200 ms or slower</li>
+      <li>Changing text, classes, <code>hidden</code> and <code>disabled</code></li>
+    </ul></div>
+    <div><h3>Doesn’t</h3><ul>
+      <li>Text that people type</li>
+      <li><code>fetch</code>, storage, dates</li>
+      <li>Adding or removing elements</li>
+      <li>Objects, growing arrays, remembered fractions</li>
+      <li>The keyboard and mouse position, beyond pressing buttons</li>
+    </ul><p>If your app needs one of these, the compiler stops and names the line. It does not guess.</p></div>
+    <div><h3>Browsers</h3><p>Made for Chrome and Edge. So far it is tested in Chromium 159, the browser engine they share, and not yet in Edge itself or on a real phone.</p><p>It does not work in Firefox or Safari today. Compiled pages say so there.</p></div>
+  </div>
+  <p class="lead cost"><strong>It costs size.</strong> The tic-tac-toe example grows from {{TTT_IN}} to {{TTT_OUT}} ({{TTT_GZIP}} compressed). Would you build your bank this way? Please don’t. It is here to find out how far CSS has come.</p>
+</section>
+
+<section class="band thanks">
+  <div><h2>Standing on</h2><ul>
+    <li><a href="https://dev.to/janeori/expert-css-the-cpu-hack-4ddj">Jane Ori’s CPU Hack</a>, the idea of memory in paused animations</li>
+    <li><a href="https://lyra.horse/x86css/">Lyra Rebane’s x86CSS</a>, an x86 processor in CSS, which runs compiled C</li>
+    <li><a href="https://github.com/shuding/zero-js">Shu Ding’s zero-js</a>, which compiles its own small language to HTML and CSS</li>
+    <li><a href="https://patrickbrosset.com/articles/2026-03-09-using-css-animations-as-state-machines-to-remember-focus-and-hover-states-with-css-only/">Patrick Brosset</a>, on animations that remember focus and hover</li>
+    <li>Cheng Lou’s <a href="https://github.com/chenglou/pretext">Pretext</a> and Handwired, for the inspiration</li>
+  </ul></div>
+  <div><h2>Built by AI agents</h2><p class="lead">AI agents wrote the compiler, the examples and this page, under the direction of a person. They kept a notebook of every decision, wrong turns included.<!--if REPO--> <a href="{{REPO}}/blob/main/JOURNEY.md">Read the journey</a>.<!--/if--></p></div>
+</section>
+
+<section class="band last">
+  <h2>Paste your own small app. See if it survives.</h2>
+  <a class="push" href="playground.html">Open the playground</a>
+  <footer><a href="playground.html#example=tictactoe">Tic-tac-toe source</a><a href="check.html">JavaScript check</a><!--if REPO--><a href="{{REPO}}">Source code</a><!--/if--></footer>
+</section>
+</main>
+<script>
+{{GAME}}
+</script>
+<script>
+// The slowed-down press.
+const stepItems = document.querySelectorAll('.step');
+const captions = ['The page shows 4. Press the button.', 'Step 1 of 4', 'Step 2 of 4', 'Step 3 of 4', 'Step 4 of 4. The page now shows the new number.'];
+let step = 0, shown = 4, copy = 4;
+
+function drawSteps() {
+  stepItems.forEach((item, i) => item.classList.toggle('now', step === i + 1));
+  document.getElementById('switch').textContent = step === 0 || step === 4 ? 'done' : 'new';
+  document.getElementById('formula').textContent = step === 2 || step === 3 ? shown + 1 : shown;
+  document.getElementById('copy').textContent = copy;
+  document.getElementById('shown').textContent = shown;
+  document.getElementById('caption').textContent = captions[step];
+  document.getElementById('advance').textContent = step === 0 || step === 4 ? 'Add one' : 'Next step';
+}
+
+document.getElementById('advance').addEventListener('click', () => {
+  step = step === 4 ? 1 : step + 1;
+  if (step === 3) copy = shown + 1;
+  if (step === 4) shown = copy;
+  drawSteps();
+});
+drawSteps();
+</script>
+</body>
+</html>

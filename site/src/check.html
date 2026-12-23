@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Is JavaScript on?</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { min-height: 100vh; display: grid; align-content: center; gap: 20px; padding: 32px clamp(20px, 8vw, 120px); background: #fff; color: #17206b; font: 18px/1.5 "Avenir Next", "Segoe UI", Inter, Roboto, sans-serif; }
+h1 { font: 900 clamp(38px, 8vw, 104px)/1 "Arial Black", "Archivo Black", "Segoe UI Black", Inter, sans-serif; letter-spacing: -.05em; }
+p { max-width: 60ch; }
+a { color: inherit; font-weight: 700; }
+a:focus-visible { outline: 4px solid; outline-offset: 3px; }
+</style>
+</head>
+<body>
+<noscript><h1>JavaScript is off here.</h1></noscript>
+<script>document.write('<h1>JavaScript is on here.</h1>');</script>
+<p>This page has one line of JavaScript, and it writes the sentence above. If your browser blocks JavaScript for this site, you see a different sentence that is already in the HTML.</p>
+<p>The setting counts for the whole site, so it is the same for the game.</p>
+<p><a href="index.html">Back to the game</a></p>
+</body>
+</html>
