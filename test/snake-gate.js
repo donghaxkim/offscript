@@ -1,6 +1,11 @@
 // The Snake gate: somebody who plays well, so that the snake gets long and stays alive, on a computer that is four
 // times slower. No tick may be lost and the two pages must always show the same.
 //
+// On a slow computer a failure here does not prove a wrong state. The compiled page handles a waiting click before a
+// tick that was already due, and the rig clicks the two pages at different moments, so the two can play different, equally
+// legal games. The authority for slow computers is test/trace.js: it checks every stored state of one page against the
+// model, without a second page. See docs/reports/task-8-trace.md.
+//
 //   node test/snake-gate.js [--ticks 100] [--slowdown 4] [--no-fades] [--log]
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';

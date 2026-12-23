@@ -10,7 +10,7 @@
 //
 // Nothing here recurses over the graph: programs with long chains of formulas must not overflow the stack.
 
-import { isConst } from './graph.js';
+import { evaluate, isConst } from './graph.js';
 import { analyse, reachable } from './ranges.js';
 import { runtime, element, textOf } from './runtime.js';
 import { CompileError } from './errors.js';
@@ -55,6 +55,9 @@ class Emitter {
     this.ranges = analyse(model);
     this.nodes = reachable(model);
     this.temporaries = [];                  // [name, value]
+    this.first = new Map();                 // variable => its value before the first event, where that is not 0
+    this.start = { state: model.state.map(s => s.init), input: Object.fromEntries(model.controls.map(c => [`c${c.id}`, c.init])) };
+    this.startMemo = new Map();
     this.numbers = [];
     this.uses = new Map();                  // node => { value, cond, stored }
     this.done = new Map();                  // node => { value, cond } as CSS
@@ -154,13 +157,13 @@ class Emitter {
       const out = {};
       this.done.set(n, out);
       if (!n.args.length) { out.value = this.#leaf(n); continue; }
-      const store = () => { out.value = this.#store(this.#formula(n), !this.isSmall(n)); out.stored = true; };
+      const store = () => { out.value = this.#store(n, this.#formula(n)); out.stored = true; };
       if (u.stored) store();
       else {
         if (u.value) {
           const e = this.#formula(n), limits = this.isWhole(n) ? [LONG, DEEP] : [FRACTION_LONG, FRACTION_DEEP];
           if (e.size <= limits[0] && e.depth <= limits[1]) out.value = e;
-          else if (this.isWhole(n)) { out.value = this.#store(e, !this.isSmall(n)); out.stored = true; }
+          else if (this.isWhole(n)) { out.value = this.#store(n, e); out.stored = true; }
           else throw new CompileError('A calculation here keeps a fraction through too many steps', {
             hint: 'CSS cannot store fractions exactly. Round an earlier result with Math.round() or Math.floor().' });
         }
@@ -191,13 +194,18 @@ class Emitter {
   }
 
   /** Gives an expression its own variable, or two. */
-  #store(e, big) {
-    const name = `t${this.temporaries.length}`, chain = e.chain + 1;
+  #store(n, e) {
+    const name = `t${this.temporaries.length}`, chain = e.chain + 1, big = !this.isSmall(n);
+    const x = evaluate(n, this.start, this.startMemo);
+    this.startsWith(big ? [`${name}h`, `${name}l`] : [name], Number.isFinite(x) ? x : 0);
     this.longest = Math.max(this.longest, chain);
     if (!big) { this.temporaries.push([this.v(name), alone(e)]); return { ...atom(`var(${this.v(name)})`), name: this.v(name), high: '0', low: `var(${this.v(name)})`, chain }; }
     this.temporaries.push([this.v(`${name}h`), e.high], [this.v(`${name}l`), e.low]);
     return { ...this.#pair(name), chain };
   }
+
+  /** Two names mean the two halves of a large number. */
+  startsWith(names, x) { (names.length > 1 ? halves(x) : [String(x + 0)]).forEach((text, i) => { if (text !== '0') this.first.set(this.v(names[i]), text); }); }
 
   #formula(n) {
     const args = this.args(n), logic = this.#logic(n);
@@ -428,6 +436,7 @@ export function emit(model, { fallback = true, prefix = '', key = 'data-k', trac
     const small = node ? e.isSmall(node) : Math.abs(s.init) <= SMALL && (!n || e.isSmall(n));
     const names = small ? [`s${s.id}`] : [`s${s.id}h`, `s${s.id}l`], first = small ? [String(s.init + 0)] : halves(s.init);
     if (s.id === model.seed) first[first.length - 1] = `var(${v('o-start')})`;
+    e.startsWith(names, s.init);
     layout.push({ id: s.id, vars: names.map(v), base: BASE });
     const value = n && e.value(n), forms = value && (small ? [alone(value)] : [value.high, value.low]);
     names.forEach((name, i) => {
@@ -475,11 +484,15 @@ export function emit(model, { fallback = true, prefix = '', key = 'data-k', trac
     hint: 'Smaller arrays and shorter loops help most.' });
 
   numbers.push(...e.temporaries.map(t => t[0]));
+  // The initial value matters. In the first style pass both memory animations start at once, which makes a cycle
+  // state -> next -> copy -> state, and a browser gives every variable in a cycle its initial value. So the first
+  // drawn frame shows whatever is written here.
+  for (const c of run.captured) if (c.seen) e.first.set(c.seen, c.init);
   const property = (inherits, first = 0) => name => `@property ${name}{syntax:"<number>";inherits:${inherits};initial-value:${first}}`;
   const css = [
     // First, so that this layer is the weakest for normal rules and the strongest for !important ones.
     `@layer offscript{`, run.layer, ...layered, `}`,
-    ...[...new Set(numbers)].map(property(true)), ...run.local.map(property(false)),
+    ...[...new Set(numbers)].map(name => property(true, e.first.get(name))(name)), ...run.local.map(property(false)),
     ...(model.seed === null ? [] : [property(false, model.state[model.seed].init)(v('o-start'))]),
     run.css.trimEnd(),
     `o-a{`, ...[...run.before, ...reads, ...e.temporaries.map(t => t.join(':')), ...writes, ...run.after].map(d => `${d};`), `}`,

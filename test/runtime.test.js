@@ -341,3 +341,34 @@ test('other browsers get a polite notice, Chromium does not', async t => {
     await b.close();
   }
 });
+test('the first drawn frame already shows the starting state', async () => {
+  // In the first style pass both memory animations start at once. That is a cycle, and every variable in it falls back
+  // to its registered initial value. When that was 0, Snake opened with "Apples: -3" and an empty board.
+  const m = model([['n', 5], ['big', 7000123], ['flag', 1]], ({ s: [n, big, flag], op, on }) => {
+    const twice = op('+', op('*', n, 2), 1);        // shown and stored, so it needs a helper variable
+    return { sources: [{ kind: 'click', el: 'b0', ev: 1, args: [] }, { kind: 'timer', ms: 60000, ev: 2, args: [] }],
+      next: [on(n, { 1: op('rem', twice, 50) }), on(big, { 1: op('+', big, twice) }), on(flag, { 1: op('-', 1, flag) })],
+      slots: [{ prop: 'text', el: 'o', text: cat(num(twice), lit(' '), num(big)) }, { prop: 'hidden', el: 'h', node: op('lt', twice, 11) }] };
+  });
+  const out = emit(m, { fallback: true }), file = path.join(dir, `${files++}.html`);
+  writeFileSync(file, page(out, ({ a, t }) => `<button ${a('b0')}>x</button><p>${t('o')}</p><i data-k="h">i</i>`));
+  const tab = await openPage(browser, { scripts: true });
+  await tab.addInitScript(() => {
+    window.seen = [];
+    const look = () => {
+      const app = document.querySelector('o-a'), text = document.querySelector('o-t'), i = document.querySelector('i');
+      if (app && text && i) {
+        const s = getComputedStyle(app), names = [...document.styleSheets[0].cssRules].filter(r => /^--(s\d|t\d)/.test(r.name ?? '')).map(r => r.name);
+        window.seen.push([...names.map(n => `${n}=${s.getPropertyValue(n)}`), getComputedStyle(text, '::after').counterReset, getComputedStyle(i).display].join(' '));
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await tab.goto(`file://${file}`);
+  const seen = await until(() => tab.evaluate(() => window.seen.length > 30 && window.seen), 'thirty frames');
+  assert.match(seen.at(-1), /--t0=/, 'the test needs a helper variable');
+  assert.match(seen.at(-1), /offscript-0 11 offscript-1 7000123 inline$/);
+  assert.deepEqual([...new Set(seen)], [seen.at(-1)]);
+  await tab.context().close();
+});

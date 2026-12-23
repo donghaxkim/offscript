@@ -114,7 +114,7 @@ export function runtime(model, { v, fallback, isBig, isWhole, halves, key }) {
     const done = p.kind === 'timer' ? `mod(${seen} + 1,${TICKS})` : now;
     const other = p.kind === 'radio' ? `min(${now},${seen})` : seen;
     queue.push(`${use(`nq${i}`)}:if(style(${v('pk')}:${i}):${done};else:${other})`);
-    captured.push({ next: v(`nq${i}`), kept: v(`mq${i}`), held: v(`hq${i}`), init: String(first) });
+    captured.push({ next: v(`nq${i}`), kept: v(`mq${i}`), held: v(`hq${i}`), init: String(first), seen: v(`q${i}`) });
   }
   /** `if()` over the sources, grouping those that give the same value. */
   const table = values => {
