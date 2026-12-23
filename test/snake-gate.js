@@ -1,7 +1,7 @@
 // The Snake gate: somebody who plays well, so that the snake gets long and stays alive, on a computer that is four
 // times slower. No tick may be lost and the two pages must always show the same.
 //
-//   node test/snake-gate.js [--ticks 100] [--slowdown 4]
+//   node test/snake-gate.js [--ticks 100] [--slowdown 4] [--no-fades] [--log]
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { compile } from '../src/index.js';
@@ -9,7 +9,9 @@ import { formatReport, runDifferential } from './differential.js';
 
 const args = process.argv.slice(2), option = (name, value) => (args.includes(name) ? +args[args.indexOf(name) + 1] : value);
 const ticks = option('--ticks', 100), slowdown = option('--slowdown', 4), SIZE = 8;
-const originalHtml = await readFile(fileURLToPath(new URL('../examples/snake.html', import.meta.url)), 'utf8');
+let originalHtml = await readFile(fileURLToPath(new URL('../examples/snake.html', import.meta.url)), 'utf8');
+// Without the colour fades every tick has one still picture, also on a computer that is catching up.
+if (args.includes('--no-fades')) originalHtml = originalHtml.replace(/transition: (?:background-color|filter)[^;]*;/g, '');
 
 let longest = 0, deaths = 0, over = false;
 /** Goes for the apple, but only over free squares that leave a way out. */
@@ -51,5 +53,6 @@ function player(pairs, shown) {
 
 const r = await runDifferential({ originalHtml, compiledHtml: compile(originalHtml).html, clicks: ticks, player, slowdown });
 if (args.includes('--log')) console.log(r.events.join('\n'), r.log.join('\n'));
+if (r.ticks) console.log(JSON.stringify(r.ticks));
 console.log(`${formatReport(r)}\nslowdown ${slowdown}x, longest snake seen ${longest}, ${deaths} deaths`);
 process.exit(r.ok && r.ticks.lost !== null && r.ticks.followed >= ticks * 0.9 ? 0 : 1);

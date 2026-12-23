@@ -371,11 +371,12 @@ export async function runDifferential(o) {
     const fail = (list, note) => {
       mismatches = list.slice(0, 10);
       log.push(`step ${step}: ${note}`);
+      if (timers && late.length) log.push(`step ${step}: the clicks of step ${late.join()} arrived after the next tick was due, so the rig may have mixed up their order`);
       return false;
     };
 
     // ---- timers: the original's clock is moved one tick at a time, following the compiled page.
-    const unseen = [];
+    const unseen = [], late = [];             // late: clicks that arrived after the next tick was due
     let hist = [], tick = 0, lastB = null; // hist[0] is the original at `tick`; later entries are ticks not yet seen
     const due = () => Math.floor((Date.now() - t0) / timers.ms);
     const advance = async () => { await A.page.clock.runFor(timers.ms); hist.push(await seeA()); };
@@ -400,7 +401,8 @@ export async function runDifferential(o) {
           }
           return true;
         }
-        if (++unmatched >= 2 && tick + hist.length - 1 < due() + 1) { await advance(); unmatched = 0; continue; }
+        // One tick further than the clock says only at the very end of a period: `t0` is a little late.
+        if (++unmatched >= 2 && tick + hist.length - 1 < Math.floor((Date.now() - t0) / timers.ms + 0.15)) { await advance(); unmatched = 0; continue; }
         if (now > end) {
           return fail(differ(hist[0], b), `compiled page matches no tick of the original between ${tick} and ${tick + hist.length - 1} (about ${due()} are due)`);
         }
@@ -442,13 +444,16 @@ export async function runDifferential(o) {
     for (step = 1; step <= (script ? script.length : clicks); step++) {
       if (timers) {
         if (!await watch(player ? 0 : rng() * 2.5 * timers.ms)) return result();
-        // click a little after a tick is due, so both pages see tick and click in the same order
-        const phase = ((Date.now() - t0) % timers.ms) / timers.ms;
-        // (a slowed page needs longer to show the tick, and a click has to wait for that)
-        const [from, to] = slowdown > 1 ? [0.6, 0.8] : [0.25, 0.5];
-        if (phase < from || phase > to) await sleep(((1.05 + from - phase) % 1) * timers.ms);
+        // Click between two ticks, so both pages see tick and click in the same order: late enough for the compiled
+        // page to have shown the last tick (and its transitions), early enough to arrive before the next one.
+        const phase = () => ((Date.now() - t0) % timers.ms) / timers.ms;
+        if (phase() < 0.6 || phase() > 0.7) await sleep(((1.6 - phase()) % 1) * timers.ms);
         if (!await follow()) return result();
-        if (hist.length !== 1) { log.push(`step ${step}: click skipped, a tick was in progress`); if (player && !await watch(timers.ms / 2)) return result(); continue; }
+        if (hist.length !== 1 || tick < due() || phase() > 0.8) {
+          log.push(`step ${step}: click skipped, a tick was too near`);
+          if (player && !await watch(timers.ms / 4)) return result();
+          continue;
+        }
       }
       const current = timers ? hist[0] : await seeA();
       const event = script ? script[step - 1] : player ? player(pairs, current) : chooseEvent(rng, pairs, current);
@@ -464,8 +469,11 @@ export async function runDifferential(o) {
       }
       done.push(event);
       events.push(describe(event));
-      await act(A, pair, event, 'o');
+      // The compiled page first: its clock runs, the original's stands still.
+      const before = timers && due();
       await act(B, pair, event, 'c');
+      if (timers && due() !== before) late.push(step);
+      await act(A, pair, event, 'o');
       // move the pointer off the page content so :hover does not differ
       await A.page.mouse.move(width - 1, height - 1);
       await B.page.mouse.move(width - 1, height - 1);
@@ -488,7 +496,7 @@ export async function runDifferential(o) {
         while (tick + hist.length - 1 < expected - 1) await advance();
         if (!differ(hist.at(-1), lastB).length) lost = null;
       }
-      ticks = { followed: tick, expected, lost, unseen };
+      ticks = { followed: tick, expected, lost, unseen, late };
       log.push(`ticks: followed ${tick} of ${expected}`);
       if (unseen.length) {
         fail([{ element: 'timer', property: 'ticks shown', expected: 'every tick', got: `never saw tick ${unseen.join()}` }], 'pictures between ticks are wrong or skipped');
