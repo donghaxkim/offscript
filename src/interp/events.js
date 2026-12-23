@@ -2,6 +2,7 @@
 // play(4), the i of a loop, the element itself) becomes an event argument, so nine buttons cost one handler.
 import { isConst } from '../graph.js';
 import { CannotShare } from './interpreter.js';
+import { timerGroup } from './timers.js';
 import { Scope, Cell, UNDEFINED, UNSET, num, bool, str, kindOf } from './values.js';
 
 /** The arguments of one event: one column per thing that differs, one row per button. */
@@ -92,7 +93,7 @@ export function groupListeners(vm) {
     return `function ${ids.get(value.node)}`;
   };
   const add = (kind, member) => {
-    const key = `${kind}|${member.listeners.map(keyOf).join('|')}`;
+    const key = `${kind}|${member.listeners.map(l => `${l.type ?? ''} ${keyOf(l)}`).join('|')}`;
     if (!groups.has(key)) groups.set(key, { kind, key, members: [] });
     groups.get(key).members.push(member);
   };
@@ -101,8 +102,7 @@ export function groupListeners(vm) {
       if (lists[kind].length) add(kind, { element, listeners: lists[kind] });
     }
   }
-  for (const timer of vm.timers) add('timer', { element: null, ms: timer.ms, listeners: [timer] });
-  return [...groups.values()];
+  return [...groups.values(), ...vm.timers.map(timerGroup)];
 }
 
 /** Runs the handler(s) of a group once, for all its buttons together. */
@@ -113,7 +113,7 @@ export function runListeners(vm, group, columns) {
     ? { k: 'lazy', get: () => columns.pick(members.map(m => ({ k: 'element', element: m.element }))) } : UNDEFINED;
   for (let i = 0; i < members[0].listeners.length; i++) {
     const same = members.map(m => m.listeners[i]);
-    const event = { k: 'event', target, type: kind };
+    const event = { k: 'event', target, type: same[0].type ?? kind, shared: members[0].listeners.length > 1 };
     if (same[0].value.k === 'attribute') runAttribute(vm, same, target, event, columns);
     else {
       const functions = same.map(x => x.value), f = functions[0];

@@ -23,7 +23,7 @@ class Representation {
   save(out, role, type, node) {
     const state = this.place(role, type).value;
     out.set(state, node);
-    if (type === 'str' && !this.cell.slot) this.vm.noteTexts(state, node);
+    if (type === 'str' && this.cell.slot?.prop !== 'text') this.vm.noteTexts(state, node);
   }
   /** Which entry of `list` is current. */
   tag(list) {
@@ -66,7 +66,7 @@ export class CellRepresentation extends Representation {
     for (const x of list) {
       if (x.value.k === 'text') vm.fail(cell.at, `\`${cell.name}\` would have to remember text built from a changing number.`, 'Remember the number instead, and build the text where you set textContent.');
       if (x.value.k === 'num' && !vm.isWhole(x.value.node)) vm.fail(cell.at, `\`${cell.name}\` would have to remember a fraction. Only whole numbers can be remembered.`, 'Round it: Math.floor(...) or Math.round(...). For money, count in cents.');
-      if (!isScalar(x.value) && !['undef', 'null'].includes(x.value.k) && !(['element', 'native'].includes(x.value.k) || x.value.permanent)) {
+      if (!isScalar(x.value) && !['undef', 'null'].includes(x.value.k) && !(['element', 'native', 'timer'].includes(x.value.k) || x.value.permanent)) {
         vm.fail(cell.at, `\`${cell.name}\` cannot remember ${describe(x.value)} made inside a handler.`, 'Make it once at the top, and change its values.');
       }
     }

@@ -1,16 +1,18 @@
 // What the browser gives a program: document, elements, arrays, Math, timers. Anything not listed here is an error.
 import { isConst } from '../graph.js';
 import { textOf } from '../frontend.js';
-import { matches, parseSelector } from './selectors.js';
-import { UNDEFINED, NULL, UNSET, STALE, num, bool, str, text, mixed, isScalar, describe } from './values.js';
+import { MOST_DIGITS, toFixedText } from './numbers.js';
+import { matchCondition, matches, parseSelector } from './selectors.js';
+import { cssName, declarations, jsName, overlaps, styleProperty } from './styles.js';
+import { startTimer, stopTimer } from './timers.js';
+import { UNDEFINED, NULL, UNSET, STALE, num, bool, str, text, mixed, isContainer, isScalar, describe } from './values.js';
 
 const native = name => ({ k: 'native', name });
-const GLOBALS = ['document', 'window', 'globalThis', 'console', 'Math', 'Array', 'Number', 'String', 'Boolean', 'parseInt', 'setInterval'];
+const GLOBALS = ['document', 'window', 'globalThis', 'console', 'Math', 'Array', 'Object', 'Number', 'String', 'Boolean', 'parseInt', 'parseFloat', 'setInterval', 'clearInterval'];
 export const globals = () => new Map(GLOBALS.map(name => [name, native(name === 'globalThis' ? 'window' : name)]));
 
 const MATH = { floor: 1, ceil: 1, trunc: 1, round: 1, abs: 1, min: 2, max: 2 };
 export const RANDOM = { multiply: 1103, add: 12345, modulo: 99991, start: 12345 };
-const MINIMUM_INTERVAL = 200;
 
 // ---------------------------------------------------------------- names and indexes
 
@@ -19,6 +21,15 @@ function nameOf(vm, key) {
   if (key.k === 'name') return key.name;
   const k = vm.asString(key);
   return k.k === 'str' && isConst(k.node) ? vm.strings[k.node.value] : null;
+}
+
+/** The text of a value that never changes, or null. This is how a value becomes the name of a property. */
+export function fixedText(vm, value) {
+  const v = vm.asString(value);
+  if (v.k === 'str') return isConst(v.node) ? vm.strings[v.node.value] : null;
+  if (v.k === 'num') return isConst(v.node) ? String(v.node.value) : null;
+  if (v.k === 'bool') return isConst(v.node) ? String(Boolean(v.node.value)) : null;
+  return v.k === 'null' ? 'null' : v.k === 'undef' ? 'undefined' : null;
 }
 
 export function readMember(vm, object, key, node) {
@@ -39,6 +50,11 @@ function readOne(vm, object, key, node) {
       if (name === 'length') return vm.number(object.items.length);
       if (key.k === 'str' && /^\d+$/.test(name)) return object.items[name] ? vm.read(object.items[name]) : UNDEFINED;
       break;
+    case 'object': return readObject(vm, object, key, node);
+    case 'matches':
+      if (name === 'length') return num(object.found.reduce((sum, x) => vm.graph.op('+', sum, x.when), vm.zero));
+      matchesMethod(vm, object, name ?? '[...]', [], node);
+      break;
     case 'str': case 'text': {
       const s = vm.asString(object);
       if (name === 'length') {
@@ -55,6 +71,7 @@ function readOne(vm, object, key, node) {
     }
     case 'element': return readElement(vm, object.element, name, key, node);
     case 'member':
+      if (object.name === 'style') return readStyle(vm, object.element, name, node);
       if (object.name === 'dataset') {
         if (name === null) vm.fail(node, 'The name of this data attribute is not fixed.', 'Write element.dataset.name.');
         const value = object.element.attrs.get(`data-${name.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`)}`);
@@ -67,20 +84,20 @@ function readOne(vm, object, key, node) {
         if (name === 'currentTarget') return target;
         // A click on something inside the button reports that inner element as the target.
         const inner = v => (v.k === 'mixed' ? v.alternatives.some(x => inner(x.value)) : v.element.hasChildElements && v.element.tag !== 'select');
-        if (inner(target)) vm.fail(node, '`event.target` can be an element inside the button.', 'Use event.currentTarget.');
-        return target;
+        return inner(target) ? { k: 'inner', target } : target;
       }
       if (name === 'type') return vm.string(object.type);
       vm.fail(node, `\`event.${name}\` is not supported.`, 'Only event.currentTarget and event.target are available.');
       break;
     case 'native': return readNative(vm, object, name, node);
+    case 'inner': vm.fail(node, '`event.target` can be an element inside the button.', "Use event.currentTarget, or event.target.closest('button').");
+      break;
     case 'undef': case 'null':
       vm.fail(node, `\`${vm.code(node.object)}\` ${object.missing ? 'finds nothing' : `can be ${describe(object)}`} here, so reading \`${name ?? 'an item'}\` from it fails.`,
         object.missing ?? 'Give it a value first, or check it with if.');
       break;
     case 'stale': return object;
   }
-  if (name === 'toFixed') vm.fail(node, '`toFixed` is not supported.', 'Show whole numbers, for example Math.round(x).');
   vm.fail(node, `\`.${name ?? '[...]'}\` on ${describe(object)} is not supported.`, hintFor(object, name));
 }
 
@@ -93,7 +110,7 @@ function splitLetters(vm, s, node) {
 const hintFor = (object, name) => {
   if (['push', 'pop', 'shift', 'unshift', 'splice'].includes(name)) return 'Arrays keep their size. Use a fixed-size array and a variable that counts how much of it is used.';
   if (name === 'sort') return 'Swap items with two nested loops.';
-  if (['padStart', 'padEnd'].includes(name)) return "Use a condition: (n < 10 ? '0' : '') + n.";
+  if (name === 'toLocaleString') return 'The result depends on the language of the browser. Write the text as you want it.';
   if (object.k === 'array') return 'Use a for loop.';
   return 'See the list of supported features.';
 };
@@ -123,7 +140,11 @@ function readIndex(vm, array, items, key, node) {
   // The undefined from outside is marked as such, because it can be proven away later.
   const outside = mixed([{ when: vm.one, value: UNDEFINED, outside: { node: node.property, length: n } }]);
   const both = vm.merge(isInside, value, outside);
-  return both.k === 'mixed' && sameKind ? mixed(both.alternatives.map(x => (x.outside ? x : { ...x, emptyElsewhere: true }))) : both;
+  if (both.k !== 'mixed' || !sameKind) return both;
+  // Once it is certain that the index is inside, the empty value for outside must not count as a possible value.
+  let certain = UNSET;
+  for (let j = last; j >= first; j--) certain = vm.merge(vm.equal(i, vm.graph.constant(j)), values[j - first], certain);
+  return mixed(both.alternatives.map(x => (x.outside ? x : { ...x, emptyElsewhere: true, certain })));
 }
 const readItem = (vm, array, cell) => (array ? vm.read(cell) : cell.value);
 
@@ -133,6 +154,105 @@ function remember(vm, array, what, index, node) {
     path: vm.path(), inputs: new Map(vm.rangeOfInput), node,
     bad: vm.isWhole(index) ? vm.graph.op('lt', index, vm.zero) : vm.one,
   });
+}
+
+// ---------------------------------------------------------------- objects
+
+/** What every object has by itself: obj.toString, obj['constructor']. */
+const INHERITED = new Set(['constructor', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString', 'toString', 'valueOf', '__proto__', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__']);
+const failInherited = (vm, name, node) => vm.fail(node, `\`${name}\` is something that every object has by itself, and it is not supported.`, 'Give the property another name.');
+
+/** Calls f(name, condition) for every name a changing key can be, or returns null when that cannot be told. */
+function keyChoices(vm, object, key) {
+  const k = vm.asString(key);
+  if (k.k === 'mixed') {
+    const parts = k.alternatives.map(x => keyChoices(vm, object, x.value)?.map(([name, when]) => [name, vm.and(x.when, when)]));
+    return parts.every(Boolean) ? parts.flat() : null;
+  }
+  const fixed = fixedText(vm, k);
+  if (fixed !== null) return [[fixed, vm.one]];
+  if (k.k === 'bool') return [['true', k.node], ['false', vm.not(k.node)]];
+  if (k.k === 'num') {
+    if (!vm.isWhole(k.node)) return null;
+    const names = object.keys.filter(name => /^(0|-?[1-9]\d{0,8})$/.test(name)).map(name => [name, vm.equal(k.node, vm.graph.constant(+name))]);
+    return [...names, [undefined, vm.not(names.reduce((sum, [, when]) => vm.or(sum, when), vm.zero))]];
+  }
+  if (k.k !== 'str') return null;
+  const ids = vm.choices(k.node);
+  return ids && [...ids].map(id => [vm.strings[id], vm.equal(k.node, vm.graph.constant(id))]);
+}
+const failKey = (vm, key, node) => vm.fail(node.property ?? node, `The compiler cannot tell which names \`${vm.code(node.property ?? node)}\` can be.`, 'Use texts that are written in the program as names.');
+
+function readObject(vm, object, key, node) {
+  const read = name => {
+    const i = object.keys.indexOf(name);
+    if (i >= 0) return vm.read(object.items[i]);
+    if (INHERITED.has(name)) failInherited(vm, name, node);
+    return UNDEFINED;
+  };
+  if (key.k === 'name') return read(key.name);
+  key = vm.inside(key, node.property ?? node);
+  const choices = keyChoices(vm, object, key) ?? failKey(vm, key, node);
+  return choices.filter(([, when]) => vm.decide(when) !== 0).reduceRight((rest, [name, when]) => vm.merge(when, read(name), rest), UNSET);
+}
+
+function writeObject(vm, object, key, value, target, node) {
+  if (object.frozen) vm.fail(target, 'This object is frozen, so it cannot change.', 'Leave Object.freeze out.');
+  const write = name => {
+    const i = object.keys.indexOf(name);
+    if (i >= 0) { vm.store(object.items[i], value, node); return; }
+    if (INHERITED.has(name)) failInherited(vm, name, target);
+    if (name !== undefined && canGrow(vm, object)) { vm.addKey(object, name, value, node.at); return; }
+    vm.fail(target, `This gives the object a new property${name === undefined ? '' : `, \`${name}\``}. An object must keep the same properties.`,
+      name === undefined ? 'Check first that the property exists.' : `Give it one from the start: { ${/^[\w$]+$/.test(name) ? name : `'${name}'`}: 0 }.`);
+  };
+  if (key.k === 'name') { write(key.name); return; }
+  key = vm.inside(key, target.property ?? target);
+  const choices = keyChoices(vm, object, key) ?? failKey(vm, key, target);
+  for (const [name, when] of choices) {
+    const d = vm.decide(when);
+    if (d === 0) continue;
+    if (d === undefined) vm.enter(when);
+    write(name);
+    if (d === undefined) vm.leave();
+  }
+}
+
+/** The keys and values of an object, also when it is one of several objects with the same keys. */
+export function entriesOf(vm, value, node) {
+  const v = vm.resolve(value);
+  if (v.k === 'undef' || v.k === 'null') return [];
+  const list = v.k === 'mixed' ? v.alternatives : [{ when: vm.one, value: v }];
+  for (const x of list) if (x.value.k !== 'object') vm.fail(node, `\`${vm.code(node)}\` is ${describe(v)}, not an object.`, 'Use an object with fixed keys here.');
+  const { keys } = list[0].value;
+  if (list.some(x => String(x.value.keys) !== String(keys))) vm.fail(node, `\`${vm.code(node)}\` can be objects with different properties.`, 'Give them the same properties, in the same order.');
+  return keys.map((key, i) => [key, list.reduce((rest, x) => vm.merge(x.when, vm.read(x.value.items[i]), rest), UNSET)]);
+}
+
+function objectFunction(vm, name, args, node) {
+  const [value = UNDEFINED] = args, at = node.arguments[0] ?? node;
+  const pairs = () => {
+    const v = vm.resolve(value);
+    return v.k === 'array' && !v.isList ? v.items.map((cell, i) => [String(i), vm.read(cell)]) : v.k === 'undef' || v.k === 'null' ? vm.fail(at, `\`${vm.code(at)}\` is ${describe(v)} here.`, 'Give it an object.') : entriesOf(vm, v, at);
+  };
+  switch (name) {
+    case 'keys': return vm.newArray(pairs().map(([key]) => vm.string(key)), node.at);
+    case 'values': return vm.newArray(pairs().map(([, x]) => x), node.at);
+    case 'entries': return vm.newArray(pairs().map(([key, x]) => vm.newArray([vm.string(key), x], node.at)), node.at);
+    case 'freeze': {
+      const v = vm.resolve(value);
+      if (!vm.loading || v.k === 'mixed') vm.fail(node, 'Object.freeze is only supported while the page loads.', 'Leave it out.');
+      if (isContainer(v)) v.frozen = true;
+      return v;
+    }
+    case 'assign': {
+      for (const [i, source] of args.slice(1).entries()) for (const [key, x] of entriesOf(vm, source, node.arguments[i + 1] ?? node)) {
+        writeMember(vm, value, { k: 'name', name: key }, x, { ...node, object: at, property: at }, node);
+      }
+      return value;
+    }
+  }
+  vm.fail(node, `\`Object.${name}\` is not supported.`, 'Supported: keys, values, entries, assign, freeze.');
 }
 
 /** An array can still get longer in the same stretch of code that made it, before anything unknown happens. */
@@ -150,9 +270,11 @@ function writeOne(vm, object, key, value, target, node) {
       if (name === 'length') failGrow(vm, target);
       if (name !== null) break;
       if (object.isList) vm.fail(target, 'A list of elements cannot be changed.', 'Copy it first: [...list].');
+      failFrozen(vm, object, target);
       writeIndex(vm, object, vm.toNumber(key, target.property, 'an index'), value, target, node);
       return;
     }
+    case 'object': writeObject(vm, object, key, value, target, node); return;
     case 'element': writeElement(vm, object.element, name, value, target, node); return;
     case 'native':
       if (object.name === 'window' && name === 'onload') { atLoad(vm, target); vm.whenLoaded.push(value); return; }
@@ -163,10 +285,13 @@ function writeOne(vm, object, key, value, target, node) {
         object.missing ?? 'Give it a value first, or check it with if.');
       break;
     case 'member':
+      if (object.name === 'style') { writeStyle(vm, object.element, name, value, target, node); return; }
       vm.fail(target, `\`${object.name}\` cannot be changed.`, 'Keep changing values in a variable.');
   }
   vm.fail(target, `Setting \`.${name ?? '[...]'}\` on ${describe(object)} is not supported.`, 'Use variables and arrays.');
 }
+
+const failFrozen = (vm, array, node) => { if (array.frozen) vm.fail(node, 'This array is frozen, so it cannot change.', 'Leave Object.freeze out.'); };
 
 function writeIndex(vm, array, i, value, target, node) {
   const { items } = array, n = items.length;
@@ -200,15 +325,14 @@ const isControl = e => e.tag === 'select' || (e.tag === 'input' && /^(checkbox|r
 const NO_TEXT = new Set(['html', 'head', 'body', 'title', 'select', 'option', 'optgroup', 'input', 'textarea', 'img', 'br', 'hr', 'script', 'style', 'table', 'tbody', 'thead', 'tfoot', 'tr', 'colgroup', 'col', 'iframe', 'canvas', 'video', 'audio', 'object', 'progress', 'meter', 'datalist']);
 const PAGE_ONLY = new Set(['html', 'head', 'body', 'title', 'option', 'optgroup', 'script', 'style']);
 
+const CONTROLS_CANNOT = 'Only the person can change this, also with a Reset button. Put the starting value in the HTML. If the program must change it, use buttons that set a variable instead of this control.';
 const CANNOT_WRITE = {
   innerHTML: 'Put all elements in the HTML, and show or hide them with .hidden.',
   outerHTML: 'Put all elements in the HTML, and show or hide them with .hidden.',
-  innerText: 'Use textContent.', outerText: 'Use textContent.',
-  className: "Use classList.toggle('name', condition).",
-  style: "Put the style in a CSS class and use classList.toggle('name', condition).",
-  value: 'The page can read this but not set it. Put the starting value in the HTML.',
-  checked: 'The page can read this but not set it. Put the starting value in the HTML.',
-  selectedIndex: 'The page can read this but not set it. Put the starting value in the HTML.',
+  outerText: 'Use textContent.',
+  className: "Setting className works. To ask for one class, use classList.contains('name').",
+  style: "Set one style at a time: element.style.color = 'red'.",
+  value: CONTROLS_CANNOT, checked: CONTROLS_CANNOT, selectedIndex: CONTROLS_CANNOT,
 };
 
 /** The cell for something the program can change on the page. */
@@ -220,6 +344,8 @@ export function slot(vm, e, prop, name, initial, node) {
     cell = vm.newCell(initial(), { name: `${label} ${name ?? prop}`, at: node.at });
     Object.assign(cell, { slot: { el: e.key, element: e, prop, name }, born: 0, loadValue: cell.value, lastWrite: 0, written: false });
     vm.slots.set(id, cell);
+    // `className =` must clear this one too, and querySelector('.on') may have to look at it.
+    if (prop === 'class' && (vm.wholeClassNames.has(e) || vm.queriedClasses.has(name))) vm.grew = true;
     if (vm.examining) vm.put(cell, STALE);
   }
   return cell;
@@ -264,10 +390,26 @@ function readElement(vm, e, name, key, node) {
     case 'textContent': case 'innerText': case 'innerHTML':
       vm.fail(node, `Reading \`${name}\` back from the page is not supported.`, 'Keep the value in a variable and read that.');
       break;
+    case 'parentElement': return element(e.parent);
+    case 'parentNode': return e.parent ? element(e.parent) : vm.fail(node, 'This is the whole document.', 'Use parentElement.');
+    case 'children': {
+      const list = vm.newArray(relatives(vm, e, node).map(element), node.at);
+      list.isList = list.isLive = true;
+      return list;
+    }
+    case 'childElementCount': return vm.number(relatives(vm, e, node).length);
+    case 'firstElementChild': return element(relatives(vm, e, node)[0]);
+    case 'lastElementChild': return element(relatives(vm, e, node).at(-1));
+    case 'nextElementSibling': case 'previousElementSibling': {
+      if (!e.parent) return NULL;
+      const all = relatives(vm, e.parent, node), i = all.indexOf(e);
+      return element(all[name === 'nextElementSibling' ? i + 1 : i - 1]);
+    }
+    case 'tagName': return vm.string(e.isHtml ? e.tag.toUpperCase() : e.tag);
     case 'hidden': return vm.read(flagSlot(vm, e, 'hidden', node));
     case 'disabled': return vm.read(flagSlot(vm, e, 'disabled', node));
     case 'id': return vm.string(e.id);
-    case 'dataset': case 'classList': return { k: 'member', name, element: e };
+    case 'dataset': case 'classList': case 'style': return { k: 'member', name, element: e };
     case 'checked':
       if (isControl(e) && e.tag === 'input') return bool(live(vm, control(vm, e, node)));
       vm.fail(node, '`checked` only exists on checkboxes and radio buttons.', 'Check the id.');
@@ -289,15 +431,35 @@ function readElement(vm, e, name, key, node) {
   if (/^on[a-z]+$/.test(name ?? '')) vm.fail(node, `Reading \`${name}\` is not supported.`, 'Call the function by its own name.');
   vm.fail(node, `\`.${name}\` on an element is not supported.`, CANNOT_WRITE[name] ?? 'Supported: textContent, hidden, disabled, classList, dataset, checked, value.');
 }
+/** The elements directly inside this one. While a script runs, the ones after it do not exist yet. */
+function relatives(vm, e, node) {
+  const all = vm.page.elements.filter(x => x.parent === e);
+  if (vm.loading && all.some(x => x.offset > vm.loadedUpTo)) vm.fail(node, 'Some of these elements come after this script.', 'Move the <script> to the end of <body>.');
+  return all;
+}
 const optionValue = o => o.attrs.get('value') ?? textOf(o.node).replace(/[ \t\n\f\r]+/g, ' ').replace(/^ | $/g, '');
 
+/** Is this text the same when the browser reads it as HTML, or puts line breaks in? */
+function isPlain(vm, t, special) {
+  switch (t.t) {
+    case 'lit': return !special.test(t.s);
+    case 'num': return true;
+    case 'str': { const ids = vm.choices(t.node); return Boolean(ids) && [...ids].every(id => !special.test(vm.strings[id])); }
+    case 'sel': return isPlain(vm, t.a, special) && isPlain(vm, t.b, special);
+    default: return t.parts.every(p => isPlain(vm, p, special));
+  }
+}
+
 function writeElement(vm, e, name, value, target, node) {
-  if (name === 'textContent') {
+  if (name === 'textContent' || name === 'innerText' || name === 'innerHTML') {
     if (!e.isHtml || NO_TEXT.has(e.tag)) vm.fail(target, `The text of <${e.tag}> cannot be changed.`, 'Put a <span> or <p> in the page and change its text.');
     if (e.hasChildElements) vm.fail(target, `<${e.tag}${e.id ? ` id="${e.id}"` : ''}> has elements inside, and setting its text would remove them.`, 'Put a <span> inside for the text that changes, and set the text of that.');
     // null and undefined show nothing here, although they would show their names inside a template.
     const shown = vm.perAlternative(value, x => (x.k === 'undef' || x.k === 'null' ? vm.string('') : x));
-    writeSlot(vm, textSlot(vm, e, target), text(vm.toText(shown, node.right ?? node)), node);
+    const t = vm.toText(shown, node.right ?? node);
+    if (name === 'innerHTML' && !isPlain(vm, t, /[<&\r\n\0]/)) vm.fail(target, 'Setting `innerHTML` is only supported for text without tags and without &.', `${CANNOT_WRITE.innerHTML} For text, use textContent.`);
+    if (name === 'innerText' && !isPlain(vm, t, /[\r\n]/)) vm.fail(target, 'Setting `innerText` to text with line breaks is not supported.', 'Use textContent, and CSS white-space: pre-line for the line breaks.');
+    writeSlot(vm, textSlot(vm, e, target), text(t), node);
     return;
   }
   if (name === 'hidden' || name === 'disabled') {
@@ -307,19 +469,100 @@ function writeElement(vm, e, name, value, target, node) {
     writeSlot(vm, flagSlot(vm, e, name, target), bool(vm.truthy(value, node)), node);
     return;
   }
+  if (name === 'className') { writeClassName(vm, e, value, target, node); return; }
   if (/^on[a-z]+$/.test(name ?? '')) { setListener(vm, e, name.slice(2), value, target); return; }
-  vm.fail(target, `Setting \`.${name}\` is not supported.`, CANNOT_WRITE[name] ?? 'Supported: textContent, hidden, disabled, classList.');
+  vm.fail(target, `Setting \`.${name}\` is not supported.`, CANNOT_WRITE[name] ?? 'Supported: textContent, hidden, disabled, classList, className, style.');
+}
+
+const splitNames = s => s.split(/[ \t\n\f\r]+/).filter(Boolean);
+/** Notes that a class of this element can change from now on. */
+function changeClass(vm, e, name, node) {
+  if (PAGE_ONLY.has(e.tag) || !e.isHtml) vm.fail(node, `Classes on <${e.tag}> cannot change.`, 'Put a <div> around everything inside <body>, and put the class on that.');
+  if (vm.liveClasses.has(name)) vm.fail(vm.liveClasses.get(name), `The class \`${name}\` changes while the page runs, so this list would change too.`, 'Find the elements by a class that never changes.');
+  if (!vm.changingClasses.has(name)) { vm.changingClasses.add(name); vm.grew = true; }
+}
+
+/** element.className = 'card ' + theme, when it can only be one of a few texts. */
+function writeClassName(vm, e, value, target, node) {
+  const v = vm.textValue(vm.toText(vm.inside(value, node.right ?? node), node.right ?? node));
+  const ids = v.k === 'str' && vm.choices(v.node);
+  if (!ids) vm.fail(target, 'The compiler cannot tell which classes this can be.', "Use classList.toggle('name', condition) for each class.");
+  vm.wholeClassNames.add(e);
+  const names = new Set([...e.classes, ...[...ids].flatMap(id => splitNames(vm.strings[id]))]);
+  for (const { slot: s } of vm.slots.values()) if (s.element === e && s.prop === 'class') names.add(s.name);
+  for (const name of names) {
+    const on = vm.mapChoices(v.node, id => vm.boolean(splitNames(vm.strings[id]).includes(name)));
+    if (on === UNSET || (!vm.slots.has(`${e.key} class ${name}`) && on.node === vm.boolean(e.classes.includes(name)).node)) continue;
+    changeClass(vm, e, name, target);
+    writeSlot(vm, classSlot(vm, e, name, target), on, node);
+  }
+}
+
+// ---- element.style
+
+function checkStyle(vm, e, name, node) {
+  if (PAGE_ONLY.has(e.tag) || !e.isHtml) vm.fail(node, `The style of <${e.tag}> cannot change.`, 'Put a <div> around everything inside <body>, and change the style of that.');
+  if (!styleProperty(name)) vm.fail(node, `\`style.${name}\` is not supported.`, 'Put the style in a CSS class and use classList.toggle(\'name\', condition).');
+}
+function styleSlot(vm, e, name, node) {
+  checkStyle(vm, e, name, node);
+  const id = `${e.key} style ${name}`;
+  if (!vm.slots.has(id)) {
+    const say = message => vm.fail(node, message, 'Put the styles in CSS classes and use classList.toggle(\'name\', condition).');
+    for (const s of vm.slots.values()) if (s.slot.element === e && s.slot.prop === 'style' && overlaps(cssName(s.slot.name), name)) say(`\`style.${name}\` and \`style.${s.slot.name}\` on the same element is not supported.`);
+    const own = declarations(e.attrs.get('style') ?? '');
+    if (!own) say('The style="" of this element is too complex to change one part of it.');
+    const mine = own.filter(([css]) => css === cssName(name));
+    if (mine.length > 1 || own.some(([css]) => overlaps(css, name)) || (mine.length && !styleProperty(name).check(mine[0][1]))) say(`The style="" of this element says something about \`${cssName(name)}\` that cannot be combined with this.`);
+    const cell = slot(vm, e, 'style', name, () => vm.string(mine[0]?.[1] ?? ''), node);
+    cell.values = new Set([mine[0]?.[1] ?? '']);
+  }
+  return vm.slots.get(id);
+}
+function writeStyle(vm, e, name, value, target, node) {
+  if (name === null) vm.fail(target, 'The name of this style is not fixed.', 'Write element.style.color.');
+  name = jsName(name);
+  checkStyle(vm, e, name, target);
+  const property = styleProperty(name);
+  const shown = vm.perAlternative(vm.inside(value, node.right ?? node), x => (x.k === 'null' ? vm.string('') : x));
+  const v = vm.textValue(vm.toText(shown, node.right ?? node)), ids = v.k === 'str' && vm.choices(v.node);
+  if (!ids) vm.fail(target, `The compiler cannot tell which values \`style.${name}\` can have.`, 'This works for a few fixed values. For steps, choose from an array of texts, or use classes.');
+  const cell = styleSlot(vm, e, name, target);
+  for (const id of ids) {
+    const s = vm.strings[id];
+    if (s && !property.check(s)) vm.fail(target, `"${s}" is not a value for \`style.${name}\` that the compiler knows.`, /^\d+$/.test(s) ? `Give it a unit: '${s}px'.` : 'Put the style in a CSS class and use classList.toggle(\'name\', condition).');
+    cell.values.add(s);
+  }
+  writeSlot(vm, cell, v, node);
+}
+function readStyle(vm, e, name, node) {
+  if (name === 'setProperty') vm.fail(node, '`setProperty` must be called directly.', "Write element.style.setProperty('color', 'red').");
+  name = jsName(name ?? '');
+  checkStyle(vm, e, name, node);
+  if (!styleProperty(name).readable) vm.fail(node, `Reading \`style.${name}\` back is not supported.`, 'Keep the value in a variable and read that.');
+  return vm.read(styleSlot(vm, e, name, node));
+}
+function styleMethod(vm, e, method, args, node) {
+  if (method !== 'setProperty' && method !== 'removeProperty') vm.fail(node, `\`style.${method}\` is not supported.`, "Write element.style.color = 'red'.");
+  const name = fixedText(vm, args[0] ?? UNDEFINED);
+  if (name === null || /[A-Z]/.test(name) || args.length > 2 || name.startsWith('--')) vm.fail(node, `This \`${method}\` is not supported.`, "Write element.style.color = 'red', or use a CSS class.");
+  writeStyle(vm, e, name, method === 'removeProperty' ? vm.string('') : args[1] ?? UNDEFINED, node, node);
+  return UNDEFINED;
 }
 
 // ---------------------------------------------------------------- listeners
 
-function atLoad(vm, node, what = 'Listeners') {
-  if (!vm.loading || vm.branches.length) vm.fail(node, `${what} must be set up once, while the page loads.`, 'Move this out of the handler, and use a variable to decide what happens.');
+function atLoad(vm, node) {
+  if (!vm.loading || vm.branches.length) vm.fail(node, `Listeners must be set up once, while the page loads.`, 'Move this out of the handler, and use a variable to decide what happens.');
 }
 const EVENT_HINTS = {
-  input: "Use 'change'.", click: 'Use a <button>, which also works with the keyboard.',
-  change: 'Only checkboxes, radio buttons and <select> report changes without JavaScript.',
-  submit: 'Use <button type="button"> with a click handler.',
+  input: 'Typed text and sliders cannot be read without JavaScript. Use buttons, checkboxes, radio buttons or a <select>.', click: 'Use a <button>, which also works with the keyboard.',
+  change: 'Only checkboxes, radio buttons and <select> report changes without JavaScript. Sliders and text fields do not.',
+  submit: 'If the form has no text fields, use <button type="button"> with a click handler. Typed text cannot be read without JavaScript.',
+  keydown: 'Use buttons on the page. They work with Enter and Space.', keyup: 'Use buttons on the page. They work with Enter and Space.',
+  keypress: 'Use buttons on the page. They work with Enter and Space.',
+  dblclick: "Use 'click'.", mousedown: "Use 'click'.", touchstart: "Use 'click'.", pointerdown: "Use 'click'.",
+  mouseover: 'Use :hover in CSS.', mouseenter: 'Use :hover in CSS.', mouseout: 'Use :hover in CSS.', mouseleave: 'Use :hover in CSS.',
 };
 
 /** Checks that this element can report this event at all. */
@@ -329,8 +572,8 @@ export function checkEvent(vm, e, event, node) {
     for (const a of ['popovertarget', 'commandfor']) if (e.attrs.has(a)) vm.fail(e.offset, `A button with ${a} cannot also have a click handler.`, 'Use two buttons.');
     const type = (e.attrs.get('type') ?? '').toLowerCase();
     if (type !== 'button' && (isInForm(e) || e.attrs.has('form'))) vm.fail(e.offset, 'This button submits its form, which loads a new page.', 'Add type="button" to the button.');
-  } else if (event === 'change') {
-    if (!isControl(e)) vm.fail(node, `Changes of <${e.tag}> are not supported.`, EVENT_HINTS.change);
+  } else if (event === 'change' || event === 'input') {
+    if (!isControl(e)) vm.fail(node, `Changes of <${e.tag}> are not supported.`, EVENT_HINTS[event]);
   } else {
     vm.fail(node, `The event \`${event}\` is not supported.`, EVENT_HINTS[event] ?? "Use 'click' on buttons, 'change' on checkboxes and lists, or setInterval.");
   }
@@ -345,22 +588,39 @@ const listenersOf = (vm, e, event) => {
 export function setListener(vm, e, event, value, node) {
   atLoad(vm, node);
   checkEvent(vm, e, event, node);
+  const type = event;
+  if (event === 'input') event = 'change';
   const list = listenersOf(vm, e, event), v = value.k === 'attribute' ? value : vm.resolve(value);
-  const old = list.findIndex(x => x.isProperty);
+  const old = list.findIndex(x => x.isProperty && x.type === type);
   if (v.k === 'null') { if (old >= 0) list.splice(old, 1); return; }
   if (v.k !== 'function' && v.k !== 'attribute') vm.fail(node, `This needs a function, but gets ${describe(v)}.`, 'Write () => name() or just the function name, without ().');
-  const entry = { value: v, isProperty: true, node };
-  if (old >= 0) list[old] = entry; else list.push(entry);
+  const entry = { value: v, isProperty: true, node, type };
+  if (old >= 0) list[old] = entry; else insertListener(list, entry);
+}
+/** addEventListener(event, f, false) and { passive: true } change nothing here. The rest does. */
+function checkOptions(vm, options, node) {
+  const v = vm.resolve(options);
+  if (v.k === 'undef' || v.k === 'null' || (v.k === 'bool' && isConst(v.node) && !v.node.value)) return;
+  if (v.k === 'object' && v.keys.every((key, i) => key === 'passive' || fixedText(vm, v.items[i].value) === 'false')) return;
+  const once = v.k === 'object' && v.keys.includes('once');
+  vm.fail(node, once ? 'The option `once` is not supported.' : 'This listener option is not supported.', once ? 'Use a variable: let used = false; and in the handler: if (used) return; used = true;' : 'Remove the third argument.');
 }
 function addListener(vm, e, args, node) {
   atLoad(vm, node);
-  if (args.length > 2) vm.fail(node.arguments[2], 'Listener options are not supported.', 'Remove the third argument.');
-  const event = eventName(vm, args, node);
+  if (args.length > 2) checkOptions(vm, args[2], node.arguments[2]);
+  let event = eventName(vm, args, node);
   checkEvent(vm, e, event, node);
-  const f = vm.resolve(args[1] ?? UNDEFINED);
+  const f = vm.resolve(args[1] ?? UNDEFINED), type = event;
+  // A checkbox, radio button or list reports `input` right before `change`.
+  if (event === 'input') event = 'change';
   if (f.k !== 'function') vm.fail(node, `addEventListener needs a function, but gets ${describe(f)}.`, 'Write () => name() or just the function name, without ().');
   const list = listenersOf(vm, e, event);
-  if (!list.some(x => !x.isProperty && x.value === f)) list.push({ value: f, node });
+  insertListener(list, { value: f, node, type });
+}
+function insertListener(list, entry) {
+  if (!entry.isProperty && list.some(x => !x.isProperty && x.value === entry.value && x.type === entry.type)) return;
+  const at = entry.type === 'input' ? list.findIndex(x => x.type !== 'input') : -1;
+  if (at < 0) list.push(entry); else list.splice(at, 0, entry);
 }
 function eventName(vm, args, node) {
   const v = args[0] && vm.asString(args[0]);
@@ -368,47 +628,90 @@ function eventName(vm, args, node) {
   return vm.strings[v.node.value];
 }
 
-function startTimer(vm, args, node) {
-  atLoad(vm, node, 'Timers');
-  const [f, delay] = [vm.resolve(args[0] ?? UNDEFINED), vm.resolve(args[1] ?? vm.number(0))];
-  if (f.k !== 'function') vm.fail(node, `setInterval needs a function, but gets ${describe(f)}.`, 'Write setInterval(tick, 500), without () after the name.');
-  if (args.length > 2) vm.fail(node, 'Extra arguments for setInterval are not supported.', 'Write setInterval(() => tick(1), 500).');
-  if (delay.k !== 'num' || !isConst(delay.node)) vm.fail(node, 'The delay of setInterval must be a fixed number.', 'Write setInterval(tick, 500).');
-  const ms = delay.node.value;
-  if (!(ms >= MINIMUM_INTERVAL) || !Number.isInteger(ms)) vm.fail(node, `A timer of ${ms} ms is not supported.`, `Use a whole number of ${MINIMUM_INTERVAL} ms or more.`);
-  if (vm.timers.length) vm.fail(node, 'Only one setInterval is supported.', 'Do everything in one timer, and count ticks for the slower parts.');
-  vm.timers.push({ value: f, ms, node });
-  return { k: 'timer' };
-}
-
 // ---------------------------------------------------------------- finding elements
 
+/** getElementsByClassName('a b') and getElementsByTagName('p'). JavaScript keeps these lists up to date, so only classes that never change will do. */
+function findByName(vm, root, method, args, node) {
+  const name = fixedText(vm, args[0] ?? UNDEFINED);
+  if (name === null) vm.fail(node, 'The name must be a fixed text.', `Write ${method}('name').`);
+  const names = name.split(/[ \t\n\f\r]+/).filter(Boolean), byClass = method === 'getElementsByClassName';
+  if (byClass) for (const n of names) vm.liveClasses.set(n, node);
+  const found = vm.page.elements.filter(e => (!root || within(e, root)) && (byClass ? names.length && names.every(n => e.classes.includes(n)) : name === '*' || e.tag === name.toLowerCase()));
+  // The list would grow as the rest of the page loads.
+  if (vm.loading && found.some(e => e.offset >= vm.loadedUpTo)) vm.fail(node, 'Some of these elements come after this script.', 'Move the <script> to the end of <body>.');
+  const list = vm.newArray(found.map(element), node.at);
+  list.isList = true;
+  list.isLive = true;                               // it has no forEach
+  return list;
+}
+
+function selectorOf(vm, selector, node) {
+  const text = fixedText(vm, selector ?? UNDEFINED);
+  if (text === null) vm.fail(node, 'The selector must be a fixed text.', "Write closest('.card').");
+  return parseSelector(text, message => vm.fail(node, message, 'Use simple selectors: tag, #id, .class, [data-x="1"], and spaces or > between them.'));
+}
+/** 0/1: does this selector fit this element at this moment? */
+function fitsNow(vm, e, parsed, node) {
+  const logic = { yes: vm.one, no: vm.zero, and: (x, y) => vm.and(x, y), or: (x, y) => vm.or(x, y), not: x => vm.not(x) };
+  const hasClass = (x, name) => {
+    vm.queriedClasses.add(name);
+    const cell = vm.slots.get(`${x.key} class ${name}`);
+    return cell ? vm.truthy(vm.read(cell), node) : vm.boolean(x.classes.includes(name)).node;
+  };
+  return matchCondition(e, parsed, logic, hasClass, x => live(vm, control(vm, x, node)));
+}
+function closest(vm, e, parsed, node) {
+  const around = [];
+  for (let x = e; x; x = x.parent) around.push(x);
+  return around.reduceRight((rest, x) => vm.merge(fitsNow(vm, x, parsed, node), element(x), rest), { k: 'null', missing: 'No element around it matches. Check the selector.' });
+}
+
 function find(vm, root, selector, all, node) {
-  const s = selector && vm.asString(selector);
+  const s = selector && vm.asString(vm.inside(selector, node.arguments[0]));
   if (s?.k !== 'str') vm.fail(node, 'The selector must be a fixed text.', "Write querySelector('#name').");
   const search = id => {
-    const parsed = parseSelector(vm.strings[id], message => vm.fail(node, message, 'Use simple selectors: tag, #id, .class, [data-x="1"], and spaces or > between them.'));
-    const hasClass = (e, name) => {
-      if (vm.loading) {
-        const cell = vm.slots.get(`${e.key} class ${name}`);
-        if (cell) return Boolean(cell.value.node.value);
-      } else if (vm.changingClasses.has(name)) {
-        vm.fail(node, `The class \`${name}\` changes while the page runs, so it cannot be used to find elements here.`, 'Find the elements once at the top, and remember the state in an array.');
-      }
-      return e.classes.includes(name);
-    };
+    const parsed = parseSelector(vm.strings[id], message => vm.fail(node, message, 'Use simple selectors: tag, #id, .class, [data-x="1"], :checked, and spaces or > between them.'));
     const found = [];
     for (const e of vm.page.elements) {
       if (vm.loading && e.offset >= vm.loadedUpTo) break;
-      if ((!root || within(e, root)) && matches(e, parsed, hasClass)) { found.push(e); if (!all) break; }
+      if (root && !within(e, root)) continue;
+      const when = fitsNow(vm, e, parsed, node), d = vm.decide(when);
+      if (d !== 0) found.push({ element: e, when: d ? vm.one : when });
+      if (d && !all) break;
     }
-    if (all) { const list = vm.newArray(found.map(element), node.at); list.isList = true; return list; }
-    return found[0] ? element(found[0]) : missing(vm, `No element matches "${vm.strings[id]}".`, node, e => matches(e, parsed, hasClass));
+    const isSure = found.every(x => x.when === vm.one);
+    if (all && !isSure) return { k: 'matches', id: vm.nextId++, found };
+    if (all) { const list = vm.newArray(found.map(x => element(x.element)), node.at); list.isList = true; return list; }
+    if (!found.length) return missing(vm, `No element matches "${vm.strings[id]}".`, node, e => vm.page.elements.includes(e) && matches(e, parsed, (x, name) => x.classes.includes(name)));
+    // One radio button of a group is always chosen, if one was at the start.
+    const sure = found.at(-1).when === vm.one || isWholeRadioGroup(vm, found.map(x => x.element), parsed);
+    const nothing = mixed([{ when: vm.one, value: NULL, outside: { node, message: `This finds nothing when no element matches "${vm.strings[id]}" at that moment. JavaScript would then stop with an error; the compiled page goes on.`, hint: 'If that can happen, check it: const x = document.querySelector(...); if (x) ...' } }]);
+    return found.reduceRight((rest, x, i) => vm.merge(sure && i === found.length - 1 ? vm.one : x.when, element(x.element), rest), nothing);
   };
   return vm.mapChoices(s.node, search) ?? vm.fail(node, 'The compiler cannot tell which element this finds.', 'Put the elements in an array at the top, and use the array here.');
 }
+function isWholeRadioGroup(vm, found, parsed) {
+  const name = found[0].attrs.get('name');
+  const isRadio = e => e.tag === 'input' && (e.attrs.get('type') ?? '').toLowerCase() === 'radio' && e.attrs.get('name') === name;
+  return Boolean(name) && found.every(isRadio) && parsed.length === 1 && parsed[0].at(-1).parts.every(p => ['checked', 'tag', 'attribute'].includes(p.type)) &&
+    vm.page.elements.filter(isRadio).length === found.length && found.some(e => e.attrs.has('checked'));
+}
+/** The elements that match at one moment, when that can change: how many, and forEach. */
+function matchesMethod(vm, { found }, name, args, node) {
+  if (name !== 'forEach') vm.fail(node, `Which elements this list has changes while the page runs, so \`${name}\` is not supported on it.`, 'Use forEach or length. Or find all the elements once at the top, and check each with classList.contains().');
+  let count = vm.zero;
+  for (const { element: e, when } of found) {
+    const d = vm.decide(when);
+    if (d === 0) continue;
+    if (d === undefined) vm.enter(when);
+    vm.call(args[0] ?? UNDEFINED, [element(e), num(count)], node);
+    if (d === undefined) vm.leave();
+    count = vm.graph.op('+', count, when);
+  }
+  return UNDEFINED;
+}
 function byId(vm, argument, node) {
-  const s = argument && vm.asString(argument);
+  const s = argument && vm.asString(vm.inside(argument, node.arguments[0]));
   if (!s || s.k === 'num') vm.fail(node, 'getElementById needs the id as text.', "Write getElementById('name').");
   const search = id => {
     const name = vm.strings[id];
@@ -447,16 +750,45 @@ export function callMethod(vm, { object, key }, node, scope, args) {
     const name = nameOf(vm, key);
     switch (o.k) {
       case 'array': return arrayMethod(vm, o, name, args, node);
+      case 'object': return objectMethod(vm, o, name, key, args, node);
+      case 'inner': return innerMethod(vm, o.target, name, args, node);
+      case 'matches': return matchesMethod(vm, o, name, args, node);
       case 'element': return elementMethod(vm, o.element, name, args, node);
-      case 'member': return o.name === 'classList' ? classMethod(vm, o.element, name, args, node) : readOne(vm, o, key, node.callee);
+      case 'member':
+        if (o.name === 'classList') return classMethod(vm, o.element, name, args, node);
+        if (o.name === 'style') return styleMethod(vm, o.element, name, args, node);
+        return readOne(vm, o, key, node.callee);
       case 'native': return nativeMethod(vm, o.name, name, args, node, scope);
-      case 'num': case 'bool': if (name === 'toString' && !args.length) return vm.textValue(vm.toText(o, node.callee.object)); break;
+      case 'num': case 'bool': return numberMethod(vm, o, name, args, node);
       case 'str': case 'text': return stringMethod(vm, o, name, args, node);
-      case 'event': vm.fail(node, `\`event.${name}()\` is not supported.`, 'Remove it. For a button inside a form, add type="button".'); break;
+      case 'event':
+        // Nothing happens by itself after these events, and nobody else listens.
+        if (['preventDefault', 'stopPropagation', 'stopImmediatePropagation'].includes(name) && (name !== 'stopImmediatePropagation' || !o.shared)) return UNDEFINED;
+        vm.fail(node, `\`event.${name}()\` is not supported.`, 'Remove it.'); break;
       case 'stale': return o;
     }
     return vm.call(readOne(vm, o, key, node.callee), args, node);
   });
+}
+
+function objectMethod(vm, object, name, key, args, node) {
+  if (name === 'hasOwnProperty' && !object.keys.includes(name)) {
+    const choices = keyChoices(vm, object, args[0] ?? UNDEFINED) ?? failKey(vm, key, node.arguments[0] ?? node);
+    return bool(choices.reduce((sum, [k, when]) => (object.keys.includes(k) ? vm.or(sum, when) : sum), vm.zero));
+  }
+  return vm.call(readObject(vm, object, key, node.callee), args, node, object);
+}
+
+/** event.target of a button with elements inside: which one it is depends on where the person clicked. */
+function innerMethod(vm, target, name, args, node) {
+  if (name === 'closest') {
+    return vm.each(target, ({ element: e }) => {
+      const selector = selectorOf(vm, args[0], node), inside = vm.page.elements.filter(x => within(x, e));
+      if (inside.some(x => fitsNow(vm, x, selector, node) !== vm.zero)) vm.fail(node, 'This can find an element inside the button.', 'Use event.currentTarget.');
+      return closest(vm, e, selector, node);
+    });
+  }
+  vm.fail(node.callee, '`event.target` can be an element inside the button.', "Use event.currentTarget, or event.target.closest('button').");
 }
 
 function elementMethod(vm, e, name, args, node) {
@@ -465,6 +797,14 @@ function elementMethod(vm, e, name, args, node) {
     case 'removeEventListener': vm.fail(node, '`removeEventListener` is not supported.', 'Keep the listener, and use a variable to decide whether it does anything.'); break;
     case 'querySelector': return find(vm, e, args[0], false, node);
     case 'querySelectorAll': return find(vm, e, args[0], true, node);
+    case 'getElementsByClassName': case 'getElementsByTagName': return findByName(vm, e, name, args, node);
+    case 'closest': return closest(vm, e, selectorOf(vm, args[0], node), node);
+    case 'matches': return bool(fitsNow(vm, e, selectorOf(vm, args[0], node), node));
+    case 'hasAttribute': {
+      const attribute = fixedText(vm, args[0] ?? UNDEFINED)?.toLowerCase() ?? '';
+      if (!/^data-|^id$/.test(attribute)) vm.fail(node, 'Only data- attributes and the id can be read.', 'Use element.dataset.name.');
+      return vm.boolean(e.attrs.has(attribute));
+    }
     case 'getAttribute': {
       const s = args[0] && vm.asString(args[0]);
       const attribute = s?.k === 'str' && isConst(s.node) ? vm.strings[s.node.value].toLowerCase() : '';
@@ -481,18 +821,36 @@ function elementMethod(vm, e, name, args, node) {
 }
 
 function classMethod(vm, e, method, args, node) {
-  if (!['add', 'remove', 'toggle', 'contains'].includes(method)) vm.fail(node, `\`classList.${method}\` is not supported.`, 'Use classList.add, remove, toggle or contains.');
-  const names = (method === 'toggle' ? args.slice(0, 1) : args).map((a, i) => {
-    const s = vm.asString(a);
-    if (s.k !== 'str' || !isConst(s.node)) vm.fail(node.arguments[i] ?? node, 'The class name must be a fixed text.', "Use one classList.toggle('name', condition) for each class.");
-    return vm.strings[s.node.value];
-  });
+  if (!['add', 'remove', 'toggle', 'contains', 'replace'].includes(method)) vm.fail(node, `\`classList.${method}\` is not supported.`, 'Use classList.add, remove, toggle, replace or contains.');
+  let lastResult = UNDEFINED;
+  if (method === 'replace') {
+    if (args.length !== 2) vm.fail(node, 'classList.replace needs two names.', "Write classList.replace('old', 'new').");
+    const had = classMethod(vm, e, 'contains', [args[0]], node);
+    const swap = () => { classMethod(vm, e, 'remove', [args[0]], node); classMethod(vm, e, 'add', [args[1]], node); };
+    const isOn = vm.truthy(had, node), d = vm.decide(isOn);
+    if (d === undefined) { vm.enter(isOn); swap(); vm.leave(); } else if (d) swap();
+    return had;
+  }
+  const list = (method === 'toggle' || method === 'contains' ? args.slice(0, 1) : args);
+  const names = list.map((a, i) => {
+    const s = vm.asString(vm.inside(a, node.arguments[i]?.type === 'SpreadElement' ? node : node.arguments[i] ?? node)), ids = s.k === 'str' && vm.choices(s.node);
+    if (!ids) vm.fail(node.arguments[i] ?? node, 'The compiler cannot tell which class this is.', "Use one classList.toggle('name', condition) for each class.");
+    if (isConst(s.node)) return vm.strings[s.node.value];
+    // One of a few names: handle each on its own path.
+    let result = UNSET;
+    for (const id of ids) {
+      const when = vm.equal(s.node, vm.graph.constant(id)), d = vm.decide(when);
+      if (d === 0) continue;
+      if (d === undefined) vm.enter(when);
+      result = vm.merge(when, classMethod(vm, e, method, [vm.string(vm.strings[id]), ...(method === 'toggle' ? args.slice(1) : [])], node), result);
+      if (d === undefined) vm.leave();
+    }
+    return { result };
+  }).filter(name => { if (typeof name === 'string') return true; if (name.result !== UNSET) lastResult = name.result; return false; });
+  if (list.length && !names.length) return lastResult;
   if (!names.length) vm.fail(node, `classList.${method} needs a class name.`, "Write classList.toggle('name', condition).");
   for (const name of names) if (!name || /[ \t\n\f\r]/.test(name)) vm.fail(node, `"${name}" is not one class name.`, 'Use one name, without spaces.');
-  if (method !== 'contains') {
-    if (PAGE_ONLY.has(e.tag) || !e.isHtml) vm.fail(node, `Classes on <${e.tag}> cannot change.`, 'Put a <div> around everything inside <body>, and put the class on that.');
-    for (const name of names) if (!vm.changingClasses.has(name)) { vm.changingClasses.add(name); vm.grew = true; }
-  }
+  if (method !== 'contains') for (const name of names) changeClass(vm, e, name, node);
   const cell = classSlot(vm, e, names[0], node);
   if (method === 'contains') return vm.read(cell);
   if (method === 'toggle') {
@@ -508,6 +866,7 @@ function classMethod(vm, e, method, args, node) {
 function nativeMethod(vm, object, name, args, node, scope) {
   switch (object) {
     case 'Math': return callMath(vm, name, args, node);
+    case 'Object': return objectFunction(vm, name, args, node);
     case 'console': vm.warn(node, `console.${name} is left out of the compiled page.`, 'Remove it, or show the value in an element.'); return UNDEFINED;
     case 'Array':
       if (name === 'from') return arrayFrom(vm, node, scope);
@@ -523,7 +882,7 @@ function nativeMethod(vm, object, name, args, node, scope) {
       if (name === 'getElementById') return byId(vm, args[0], node);
       if (name === 'querySelector') return find(vm, null, args[0], false, node);
       if (name === 'querySelectorAll') return find(vm, null, args[0], true, node);
-      if (name === 'getElementsByClassName' || name === 'getElementsByTagName') vm.fail(node, `\`${name}\` is not supported.`, 'Use querySelectorAll.');
+      if (name === 'getElementsByClassName' || name === 'getElementsByTagName') return findByName(vm, null, name, args, node);
       if (/^create/.test(name)) vm.fail(node, `\`${name}\` is not supported: elements cannot be added.`, 'Put all elements in the HTML, and show or hide them with .hidden.');
       vm.fail(node, `\`document.${name}\` is not supported.`, 'Use getElementById or querySelector.');
   }
@@ -555,7 +914,9 @@ export function callNative(vm, f, args, node) {
     }
     case 'String': return value ? vm.textValue(vm.toText(value, node.arguments[0])) : vm.string('');
     case 'Boolean': return bool(value ? vm.truthy(value, node) : vm.zero);
+    case 'parseFloat': return vm.parseNumber(value ?? UNDEFINED, node.arguments[0] ?? node, parseFloat);
     case 'setInterval': return startTimer(vm, args, node);
+    case 'clearInterval': vm.callNode = node; return stopTimer(vm, args);
     case 'Array': return emptyArray(vm, args, node);
   }
   vm.fail(node, `\`${f.name}\` cannot be called like this.`, 'See the list of supported features.');
@@ -616,7 +977,7 @@ function arrayMethod(vm, array, name, args, node, self = array) {
   const values = () => items.map(cell => vm.read(cell));
   const callback = (value, i) => vm.call(args[0] ?? UNDEFINED, [value, vm.number(i), self], node);
   const fresh = list => vm.newArray(list, node.at);
-  if (array.isList && name !== 'forEach') vm.fail(node, `\`${name}\` does not exist on a list of elements.`, 'Copy it first: [...list].');
+  if (array.isList && (name !== 'forEach' || array.isLive)) vm.fail(node, `\`${name}\` does not exist on a list of elements.`, 'Copy it first: [...list].');
   switch (name) {
     case 'forEach': { const n = items.length; for (let i = 0; i < n; i++) callback(vm.read(items[i]), i); return UNDEFINED; }
     case 'map': { const n = items.length, out = []; for (let i = 0; i < n; i++) out.push(callback(vm.read(items[i]), i)); return fresh(out); }
@@ -653,10 +1014,12 @@ function arrayMethod(vm, array, name, args, node, self = array) {
     case 'concat': return fresh([...values(), ...args.flatMap(a => (vm.resolve(a).k === 'array' && !vm.resolve(a).isList ? vm.itemsOf(a, node) : [a]))]);
     case 'fill':
       if (args.length > 1) vm.fail(node, 'fill with a start or end is not supported.', 'Use a for loop.');
-      if (args[0]?.k === 'array' && items.length > 1) vm.fail(node, 'fill puts the same array in every place.', 'Use Array.from({ length: n }, () => [...]).');
+      if (args[0] && isContainer(args[0]) && items.length > 1) vm.fail(node, `fill puts the same ${args[0].k} in every place.`, args[0].k === 'array' ? 'Use Array.from({ length: n }, () => [...]).' : 'Use Array.from({ length: n }, () => ({ ... })).');
+      failFrozen(vm, array, node);
       for (const cell of items) vm.store(cell, args[0] ?? UNDEFINED, node);
       return array;
     case 'push':
+      failFrozen(vm, array, node);
       if (!canGrow(vm, array)) failGrow(vm, node);
       for (const value of args) vm.addItem(array, value, node.at);
       return vm.number(items.length);
@@ -686,9 +1049,74 @@ function search(vm, array, name, callback, node) {
   return num(hits.reduceRight((rest, [hit, , i]) => vm.select(hit, vm.graph.constant(i), rest), vm.graph.constant(-1)));
 }
 
+function numberMethod(vm, value, name, args, node) {
+  if (name === 'toString' && !args.length) return vm.textValue(vm.toText(value, node.callee.object));
+  if (name === 'toFixed' && value.k === 'num') {
+    const digits = args.length ? vm.resolve(args[0]) : vm.number(0);
+    if (digits.k !== 'num' || !isConst(digits.node) || !Number.isInteger(digits.node.value) || digits.node.value < 0 || digits.node.value > MOST_DIGITS) {
+      vm.fail(node, `\`toFixed\` works with 0 to ${MOST_DIGITS} digits, written as a fixed number.`, 'Write x.toFixed(2).');
+    }
+    // (c ? a : b).toFixed(2): decide first which number it is.
+    const show = n => (n.op === 'sel' && !vm.isWhole(n) ? vm.selectText(n.args[0], show(n.args[1]), show(n.args[2])) : toFixedText(vm, n, digits.node.value));
+    return vm.textValue(show(value.node));
+  }
+  if (name === 'toLocaleString') vm.fail(node, '`toLocaleString` is not supported: its result depends on the language of the browser.', 'Use x.toFixed(2) for money, or put the number in the page as it is.');
+  vm.fail(node, `\`${name}()\` on ${describe(value)} is not supported.`, 'Supported: toFixed, toString.');
+}
+
+/** What these give for a text with fixed arguments does not depend on anything else. */
+const PURE = new Set(['toUpperCase', 'toLowerCase', 'trim', 'trimStart', 'trimEnd', 'charAt', 'at', 'slice', 'substring', 'includes', 'startsWith', 'endsWith', 'indexOf', 'lastIndexOf', 'repeat', 'replace', 'replaceAll', 'padStart', 'padEnd', 'concat']);
+const CUTS = new Set(['charAt', 'at', 'slice', 'substring']);
+
+/** How long is this text? Counts up to `most`, which is enough to know what must be added. */
+function lengthOf(vm, t, most) {
+  const g = vm.graph;
+  switch (t.t) {
+    case 'lit': return g.constant(Math.min(most, t.s.length));
+    case 'num': {
+      const size = g.op('abs', t.node);
+      let n = g.op('+', vm.one, g.op('lt', t.node, vm.zero));
+      for (let k = 1; k < most && k < 16; k++) n = g.op('+', n, g.op('le', g.constant(10 ** k), size));
+      return n;
+    }
+    case 'str': { const n = vm.mapChoices(t.node, id => vm.number(Math.min(most, vm.strings[id].length))); return n && n.node; }
+    case 'sel': { const a = lengthOf(vm, t.a, most), b = lengthOf(vm, t.b, most); return a && b && vm.select(t.cond, a, b); }
+    default: { const parts = t.parts.map(p => lengthOf(vm, p, most)); return parts.every(Boolean) ? parts.reduce((a, b) => g.op('+', a, b)) : null; }
+  }
+}
+/** String(n).padStart(2, '0') when n can be anything: choose how much to put in front. */
+function pad(vm, value, name, args, node) {
+  const target = vm.resolve(args[0] ?? UNDEFINED), filler = args[1] ? fixedText(vm, args[1]) : ' ';
+  if (target.k !== 'num' || !isConst(target.node) || filler === null || !(target.node.value <= 40)) vm.fail(node, `\`${name}\` needs a fixed length (at most 40) and a fixed text.`, "Write String(n).padStart(2, '0').");
+  const wanted = Math.trunc(target.node.value), t = vm.toText(value, node), length = lengthOf(vm, t, Math.max(1, wanted));
+  if (!length) vm.fail(node, 'The compiler cannot tell how long this text is.', 'Pad the number by itself: String(n).padStart(2, \'0\').');
+  const [low] = vm.range(length);
+  let extra = { t: 'lit', s: '' };
+  for (let missing = 1; missing <= wanted - Math.max(0, low); missing++) {
+    extra = vm.selectText(vm.graph.op('le', length, vm.graph.constant(wanted - missing)), { t: 'lit', s: ''.padStart(missing, filler) }, extra);
+  }
+  return vm.textValue(vm.joinText(name === 'padStart' ? [extra, t] : [t, extra]));
+}
+
 function stringMethod(vm, value, name, args, node) {
   if (name === 'toString' && !args.length) return value;
   const s = vm.asString(value);
+  if (PURE.has(name) && s.k === 'str') {
+    const fixed = args.map(a => vm.asString(a));
+    const isFixed = a => (isScalar(a) ? isConst(a.node) : a.k === 'undef');
+    if (fixed.every(isFixed) && !(name.startsWith('replace') && fixed.some(a => a.k !== 'str' || vm.strings[a.node.value].includes('$')))) {
+      const plain = fixed.map(a => (a.k === 'str' ? vm.strings[a.node.value] : a.k === 'bool' ? Boolean(a.node.value) : a.k === 'undef' ? undefined : a.node.value));
+      if (name === 'repeat' && !(plain[0] >= 0 && plain[0] <= 1000)) vm.fail(node, 'repeat needs a number from 0 to 1000.', 'Check the number.');
+      const result = vm.mapChoices(s.node, id => {
+        const text = vm.strings[id];
+        if (CUTS.has(name) && /[\ud800-\udfff]/.test(text)) vm.fail(node, 'This cuts emoji in half.', 'Use [...text], which keeps them whole.');
+        const r = text[name](...plain);
+        return typeof r === 'string' ? vm.string(r) : typeof r === 'number' ? vm.number(r) : typeof r === 'boolean' ? vm.boolean(r) : UNDEFINED;
+      });
+      if (result) return result;
+    }
+  }
+  if (name === 'padStart' || name === 'padEnd') return pad(vm, value, name, args, node);
   if (name === 'split' && s.k === 'str' && isConst(s.node) && args.length === 1) {
     const by = vm.asString(args[0]);
     if (by.k === 'str' && isConst(by.node)) {

@@ -5,7 +5,7 @@
 // also remember what its condition tells us ("x is below 8"), which folds later conditions and proves that array
 // indexes are in range.
 import { Graph, isConst } from '../graph.js';
-import { mixed, num, bool, str, text, kindOf, Cell } from './values.js';
+import { mixed, num, bool, str, text, kindOf, isContainer, Cell } from './values.js';
 
 const INFINITE = [-Infinity, Infinity];
 const intersect = (a, b) => [Math.max(a[0], b[0]), Math.min(a[1], b[1])];
@@ -269,7 +269,15 @@ export class Machine {
     return answer;
   }
   /** The conditions that hold on this path. */
-  path() { return this.branches.map(b => [b.condition, 1]); }
+  path() { return this.branches.flatMap(b => [...(b.facts ?? []), [b.condition, 1]]); }
+  /** Something that is always true in the branch we are in, although no `if` says so. */
+  takeAsFact(condition) {
+    const branch = this.branches[this.branches.length - 1];
+    (branch.facts ??= []).push([condition, 1]);
+    this.budget = 2000;
+    this.#assume(condition, 1, branch.undo);
+    this.#conclude(branch.undo);
+  }
 
   // ---- unknown branches
   enter(condition) {
@@ -337,7 +345,7 @@ export class Machine {
   /** An array made during this event and now visible to a view: later writes to its items must count too. */
   #shareFlags(value, flags) {
     for (const v of value.k === 'mixed' ? value.alternatives.map(x => x.value) : [value]) {
-      if (v.k !== 'array' || v.permanent) continue;
+      if (!isContainer(v) || v.permanent) continue;
       for (const item of v.items) {
         item.flags = new Set([...(item.flags ?? []), ...flags]);
         this.#shareFlags(item.value, flags);

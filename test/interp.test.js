@@ -118,6 +118,42 @@ const SAME = {
   // random
   'Math.random() in a handler': `let n = 0; $('a').onclick = () => { n = Math.floor(Math.random() * 6) + 1; show(n); if (Math.random() < 0.5) $('two').textContent = n; };`,
   'a shuffle at load': `const deck = [1, 2, 3, 4, 5, 6]; for (let i = 5; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; } let i = 0; $('a').onclick = () => { i = (i + 1) % 6; show(deck[i]); }; show(deck.join());`,
+  // objects
+  'an object as the state of the app': `const state = { score: 0, name: 'Ann', over: false, best: null }; function render() { show(\`\${state.name}: \${state['score']} \${state.best ?? '-'}\${state.over ? '!' : ''}\`); } $('a').onclick = () => { state.score += 2; state.over = state.score > 7; if (state.over) { state.best = Math.max(state.best || 0, state.score); state.score = 0; } render(); }; $('b').onclick = () => { state.name = state.name === 'Ann' ? 'Bob' : 'Ann'; render(); }; render();`,
+  'objects in objects and arrays': `const game = { size: { w: 2, h: 3 }, players: [{ name: 'x', wins: 0 }, { name: 'y', wins: 5 }] }; let turn = 0; $('a').onclick = () => { const p = game.players[turn]; p.wins++; game.size.w = (game.size.w + p.wins) % 7; turn = 1 - turn; show(p.name + p.wins + game.size.w); }; $('b').onclick = () => { game.players[1 - turn].wins = 0; show(game.players.map(p => p.name + p.wins).join()); };`,
+  'replacing the state object': `let state = { n: 0, list: [1, 2], word: 'a' }; function set(change) { state = { ...state, ...change }; show(state.n + state.word + state.list.join()); } $('a').onclick = () => set({ n: state.n + 1 }); $('b').onclick = () => set({ word: state.word === 'a' ? 'b' : 'a', list: state.list.map(x => (x + state.n) % 9) });`,
+  'two names for one object': `const a = { x: 1 }, b = a, list = [a, { x: 5 }]; let pick = list[1]; $('a').onclick = () => { b.x++; pick.x += 2; show(a.x + ' ' + list[0].x + ' ' + pick.x + ' ' + (pick === a)); }; $('b').onclick = () => { pick = pick === a ? list[1] : a; };`,
+  'a copy is not the original': `const a = { x: 1, in: { y: 1 } }; $('a').onclick = () => { const c = { ...a }; c.x = 9; c.in.y++; show(a.x + ' ' + a.in.y + ' ' + c.x); a.x = (a.x + c.in.y) % 8; };`,
+  'taking objects apart': `const box = { w: 2, h: 3, at: [7, 8] }; const area = ({ w, h = 9, deep = 1 }) => w * h * deep; $('a').onclick = () => { const { w, at: [, y], none = 'no', ...rest } = box; box.w = (w + y) % 11; for (const { a, b } of [{ a: 1, b: w }, { a: 2, b: y }]) box.h = (box.h + a * b) % 13; show(area(box) + none + Object.keys(rest).join() + rest.h); let h; ({ h } = box); $('two').textContent = h; };`,
+  'keys, values and entries': `const cart = { tea: 0, cake: 2, 10: 1, 2: 4 }; $('a').onclick = () => { cart.tea++; for (const key in cart) if (key !== 'tea' && cart[key] > 0) cart[key]--; let sum = 0; for (const [name, n] of Object.entries(cart)) if (n > 1) sum += n * name.length; show(Object.keys(cart).join() + Object.values(cart).join() + sum); };`,
+  'a table looked up by a changing name': `const PRICE = { s: 1, m: 2, l: 4 }, count = { s: 0, m: 0, l: 0 }; let size = 's'; $('a').onclick = () => { size = size === 's' ? 'm' : size === 'm' ? 'l' : 's'; count[size]++; show(PRICE[size] * 3 + size + count[size] + (PRICE['x' + size] ?? 'none')); }; $('b').onclick = () => { show(count[$('menu').value] === undefined); };`,
+  'a table with numbers as names': `const NAMES = { 0: 'none', 1: 'one', 3: 'three' }; let n = 0; $('a').onclick = () => { n = (n + 1) % 5; show(NAMES[n] || 'other'); NAMES[3] = NAMES[3] === 'three' ? 'tree' : 'three'; };`,
+  'functions in a table': `const ops = { '+': (a, b) => a + b, '-': (a, b) => a - b, 'x'(a, b) { return a * b; } }; const fs = [x => x + 1, x => x * 2]; let op = '+', i = 0; $('a').onclick = () => { op = op === '+' ? '-' : op === '-' ? 'x' : '+'; i = 1 - i; show(ops[op](7, 3) + ' ' + fs[i](5)); };`,
+  'methods that use this': `const counter = { n: 0, step: 2, add() { this.n += this.step; if (this.n > 20) this.reset(); return this; }, reset() { this.n = 0; } }; $('a').onclick = () => { counter.add().add(); show(counter.n); }; $('b').onclick = () => { counter.step = 5 - counter.step; counter.reset(); };`,
+  'Object.assign, hasOwnProperty and freeze': `const SIZE = Object.freeze({ w: 4 }), o = { a: 1, b: 2 }; let k = 'a'; $('a').onclick = () => { Object.assign(o, { b: o.a + SIZE.w }, { a: o.b % 9 }); k = k === 'a' ? 'z' : 'a'; show(o.a + ' ' + o.b + o.hasOwnProperty(k)); };`,
+  'finding an object in a list': `const items = [{ id: 'x', n: 1 }, { id: 'y', n: 2 }, { id: 'z', n: 3 }]; let at = 0; $('a').onclick = () => { at = (at + 1) % 3; const item = items.find(i => i.id === 'xyz'[0] || i.n === at + 1); item.n = (item.n + 1) % 5; show(items.map(i => i.n).join('') + items.reduce((s, i) => s + i.n, 0) + items.findIndex(i => i.n === at)); };`,
+  'a new list of objects': `let todos = [{ t: 'a', done: false }, { t: 'b', done: true }]; const all = () => show(todos.map(t => t.t + (t.done ? '+' : '-')).join(' ')); document.querySelectorAll('.cell').forEach((c, i) => { c.onclick = () => { todos = todos.map((t, j) => (i === j ? { ...t, done: !t.done } : t)); all(); }; }); all();`,
+  // numbers as text
+  'toFixed': `let n = -7; $('a').onclick = () => { n += 3; if (n > 60) n = -61; show([(n / 100).toFixed(2), (n / 3).toFixed(1), (n * 1.15).toFixed(2), (n / 8).toFixed(2), (n * 0.35).toFixed(1), n.toFixed(1), (n / 7).toFixed(3), (n / 4).toFixed(), (n * 0.005).toFixed(2)].join(' ')); };`,
+  'fractions with a known end': `let n = -9; $('a').onclick = () => { n += 2; if (n > 40) n = -41; show(n / 2 + ' ' + n / 4 + ' ' + n / 10 + ' ' + n * 0.125 + ' ' + Math.round(n / 7 * 100) / 100); };`,
+  'padStart and padEnd': `let n = -13; $('a').onclick = () => { n += 9; if (n > 1200) n = -13; else if (n > 30) n *= 3; show(String(n).padStart(3, '0') + n.toString().padStart(5, 'ab') + \`\${n}\`.padEnd(4, '.') + ('n' + n).padStart(6) + 'x'.padStart(2, '-') + n.toFixed(1).padStart(6, '*')); };`,
+  'methods of texts': `let word = 'apple'; $('a').onclick = () => { word = word === 'apple' ? ' Kiwi' : 'apple'; show(word.charAt(1).toUpperCase() + word.slice(1) + word.trim().length + word.includes('pp') + word.indexOf('i') + word.replace('p', 'b') + word.startsWith(' ')); };`,
+  // statements
+  'switch': `let n = 0; const word = x => { switch (x) { case 1: return 'one'; case 2: case 3: return 'some'; default: return 'many'; } }; $('a').onclick = () => { n = (n + 1) % 6; let out = ''; switch (n) { case 0: out += 'zero'; break; case 1: out += 'a'; case 2: { out += 'b'; if (n === 1) break; } default: out += 'd'; case 4: out += 'e'; } show(out + word(n)); };`,
+  'switch in a loop': `let n = 0; $('a').onclick = () => { n = (n + 1) % 5; let sum = 0; for (let i = 0; i < 5; i++) { switch (i === n ? 'same' : i % 2) { case 'same': continue; case 1: sum += 10; break; case 0: if (i > n) break; sum += i; } sum++; } show(sum); };`,
+  'switch (true)': `let n = 0; $('a').onclick = () => { n = (n + 7) % 30; switch (true) { case n < 10: show('low'); break; case n < 20: show('mid'); break; default: show('high'); } };`,
+  'labels': `let n = 0; $('a').onclick = () => { n = (n + 1) % 7; let sum = 0; outer: for (let i = 0; i < 4; i++) { for (let j = 0; j < 4; j++) { if (i * j === n) break outer; if (j > n) continue outer; sum += i + j; } sum += 100; } show(sum); };`,
+  '?.': `let who = null; const people = [{ name: 'Ann', pet: null }, { name: 'Bob', pet: { name: 'Rex', call: s => s + '!' } }]; let i = 0; $('a').onclick = () => { i = (i + 1) % 3; who = people[i - 1] ?? null; show('' + who?.name + who?.pet?.name + (who?.pet?.call('x').length ?? 'no') + who?.none?.()); };`,
+  'a side effect behind ?.': `let f = null, n = 0; const double = { go: x => x * 2 }; $('a').onclick = () => { f = f ? null : double; const r = f?.go(++n); show(n + ' ' + r); };`,
+  // the page
+  'moving from element to element': `$('a').onclick = e => { const el = e.target; el.nextElementSibling.classList.toggle('x'); el.parentElement.children[0].textContent = el.parentElement.firstElementChild.id; el.previousElementSibling.hidden = !el.previousElementSibling.hidden; show(el.closest('body').tagName + el.matches('button') + (el.closest('.no') === null)); }; const cells = document.getElementsByClassName('cell'); for (let i = 0; i < cells.length; i++) cells[i].addEventListener('click', function () { this.textContent = i; }, false);`,
+  'className': `let i = 0; $('a').onclick = () => { i = (i + 1) % 4; $('out').className = 'box' + (i > 1 ? ' on' : ''); $('two').className = ['red', 'green big', ''][i % 3]; }; $('b').onclick = () => { $('out').classList.toggle('extra'); $('out').classList.toggle('on'); };`,
+  'classList with a changing name': `const NAMES = ['red', 'green']; let i = 0; $('a').onclick = () => { $('out').classList.remove(...NAMES); $('out').classList.add(NAMES[i]); i = 1 - i; show($('out').classList.contains(NAMES[i])); }; $('b').onclick = () => { show($('out').classList.replace('red', 'blue')); $('two').classList.toggle(NAMES[i], i === 1); };`,
+  'style': `let i = 0; $('a').onclick = () => { i = (i + 1) % 3; $('out').style.display = i ? '' : 'none'; $('two').style.color = ['red', '#00f', ''][i]; $('two').style.fontSize = (i === 1 ? 15 : 10) + 'px'; if ($('out').style.display === 'none') show('hidden'); $('three').style.setProperty('background-color', i ? 'gold' : 'white'); };`,
+  'innerText and innerHTML of plain text': `let n = 0; $('a').onclick = () => { n++; $('out').innerHTML = 'n = ' + n; $('two').innerText = n % 2 ? 'odd' : 'even'; if (n % 5 === 0) $('out').innerHTML = ''; };`,
+  'asking for elements by a class that changes': `document.querySelectorAll('.cell').forEach(c => { c.onclick = () => { c.classList.toggle('on'); show(document.querySelectorAll('.cell.on').length + ' ' + document.querySelectorAll('button:not(.on)').length); const first = document.querySelector('.on'); if (first) first.textContent = 'first'; }; }); $('a').onclick = () => { document.querySelectorAll('.on').forEach((c, i) => { c.textContent = i; c.classList.remove('on'); }); };`,
+  'the chosen radio button': `const update = () => show(document.querySelector('input[name="r"]:checked').value + document.querySelectorAll('input:checked').length); $('r1').onchange = update; $('r2').onchange = update; $('check').addEventListener('input', update); update();`,
+  'input comes before change': `let s = ''; $('check').addEventListener('change', e => { show(s + e.type); s = ''; }); $('check').addEventListener('input', e => { s = e.type + ' '; });`,
   'random at load, never used again': `if (Math.random() < 0.5) show('heads'); else show('tails'); let n = 0; $('a').onclick = () => { n++; $('two').textContent = n; };`,
 };
 for (const [name, script] of Object.entries(SAME)) test(name, () => { same(page(script)); });
@@ -138,6 +174,39 @@ test('onclick in the HTML', () => {
 test('a timer', () => {
   const model = same(page(`let n = 0, on = true; const id = setInterval(() => { if (!on) return; n++; show(n); }, 250); $('a').onclick = () => { on = !on; };`), [['tick'], ['tick'], ['tick']]);
   assert.deepEqual(model.sources.filter(s => s.kind === 'timer'), [{ kind: 'timer', ms: 250, ev: 2, args: [] }]);
+});
+
+const EARLY = /first tick after a start can come up to \d+ ms early/;
+const TIMERS = {
+  'a stopwatch with an id': `let id = null, n = 0; $('a').onclick = () => { if (id) return; id = setInterval(() => { n++; show(n); }, 500); }; $('b').onclick = () => { clearInterval(id); id = null; };`,
+  'starting again after stopping first': `let id, n = 0; const tick = () => { n++; show(n); }; $('a').onclick = () => { clearInterval(id); id = setInterval(tick, 500); }; $('b').onclick = () => { clearInterval(id); };`,
+  'a variable that says whether it runs': `let id = 0, on = false, n = 0; const tick = () => { n++; show(n); }; $('a').onclick = () => { if (on) { clearInterval(id); on = false; } else { id = setInterval(tick, 500); on = true; } $('a').textContent = on ? 'stop' : 'start'; };`,
+  'the other way round': `const state = { paused: true, id: null, n: 0 }; const tick = () => { state.n++; show(state.n); }; $('a').onclick = () => { state.paused = !state.paused; if (state.paused) clearInterval(state.id); else state.id = setInterval(tick, 500); };`,
+  'a countdown that stops itself': `let left = 5, busy = false; $('a').onclick = () => { if (busy) return; busy = true; left = 5; show(left); const id = setInterval(() => { left--; show(left); if (left === 0) { clearInterval(id); busy = false; show('done'); } }, 500); };`,
+  'running from the start, stopped and started again': `let n = 0; const tick = () => { n++; show(n); }; let id = setInterval(tick, 500); $('a').onclick = () => { if (id) { clearInterval(id); id = null; } else id = setInterval(tick, 500); };`,
+  'started in two places': `let id = null, n = 0; const tick = () => { n++; show(n); if (n % 4 === 0) stop(); }; function start() { if (id === null) id = setInterval(tick, 500); } function stop() { clearInterval(id); id = null; } $('a').onclick = start; $('b').onclick = () => { if (id) stop(); else start(); }; $('check').onchange = start;`,
+};
+for (const [name, script] of Object.entries(TIMERS)) test(`timer: ${name}`, () => {
+  const model = same(page(script), Array(10).fill(['tick']));
+  assert.ok(model.warnings.length && model.warnings.every(w => EARLY.test(w.message)), JSON.stringify(model.warnings));
+});
+test('timer: whether it runs is not remembered twice', () => {
+  for (const name of ['a stopwatch with an id', 'a variable that says whether it runs', 'the other way round']) {
+    assert.deepEqual(names(interpret(parsePage(page(TIMERS[name])))).filter(n => /runs/.test(n)), [], name);
+  }
+});
+test('timer: two of them', () => {
+  const model = same(page(`let n = 0, m = 0, id = null; setInterval(() => { n++; show(n); }, 300); $('a').onclick = () => { if (id) return; id = setInterval(() => { m++; $('two').textContent = m; }, 700); }; $('b').onclick = () => { clearInterval(id); id = null; };`),
+    [['tick', 300], ['tick', 700], ['tick', 300], ['tick', 700]]);
+  assert.ok(model.warnings.some(w => /two timers/.test(w.message)));
+});
+test('a style="" attribute gives way to what the program sets', () => {
+  const html = '<body><p id="o" style="color: red; display:none">x</p><button onclick="go()">b</button><script>function go() { const s = document.getElementById("o").style; s.display = s.display === "none" ? "block" : "none"; }</script></body>';
+  same(html);
+  const p = parsePage(html), m = interpret(p);
+  assert.equal(p.elements.find(e => e.id === 'o').node.attrs.find(a => a.name === 'style').value, 'color: red');
+  assert.deepEqual(m.slots.map(s => s.prop), ['class', 'class']);
+  assert.match(p.styles.at(-1).css, /\.offscript-style-1:not\(#.*\) \{ display: none \}/);
 });
 
 for (const f of ['total', 'calc', 'ttt']) {
@@ -201,6 +270,7 @@ const WARNS = {
   'using an item that can be outside the array': [`const g = [1, 2]; let i = 0; $('a').onclick = () => { i++; show(g[i] + 1); };`, /^i\] \+ 1/, /outside the array/],
   'writing after the end of an array': [`const g = [1, 2]; let i = 0; $('a').onclick = () => { i++; g[i] = 5; show(g[0]); };`, /^g\[i\] = 5/, /longer/],
   'writing before the start and reading it back': [`const g = [1, 2]; let i = 0; $('a').onclick = () => { i = Math.max(-3, i - 1); g[i] = 5; show(g[i] === 5); };`, /^g\[i\] = 5/, /hidden place/],
+  'asking for an element that may not be there': [`$('a').onclick = () => { document.querySelector('.on').hidden = true; }; $('b').onclick = () => { $('out').classList.toggle('on'); };`, /^document\.querySelector/, /finds nothing/],
   'console.log': [`$('a').onclick = () => { console.log(1); show(1); };`, /^console/, /left out/],
 };
 for (const [name, [script, place, message]] of Object.entries(WARNS)) {

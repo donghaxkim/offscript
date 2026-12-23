@@ -12,8 +12,10 @@ import { isShadowedInAttribute } from './interp/attr-names.js';
 import { Columns, groupListeners, runCode, runListeners } from './interp/events.js';
 import { CannotShare, Interpreter, NotAView, SEED_STATE } from './interp/interpreter.js';
 import { RANDOM, control, isInForm, setListener } from './interp/library.js';
+import { STRONG, cssName } from './interp/styles.js';
+import { checkHolders, checkKept, guessHolds, guessHoldsAtLoad, isHeldAtLoad, isHeldNow, nextGuess, startValue, takeAsFacts } from './interp/timers.js';
 import { CellRepresentation, OLD_TEXT, TextRepresentation } from './interp/representation.js';
-import { STALE, Scope, UNDEFINED, UNSET, bool, text } from './interp/values.js';
+import { STALE, Scope, UNDEFINED, UNSET, bool, describe, isContainer, text } from './interp/values.js';
 
 const MAX_ROUNDS = 400;
 const MANY_TEXTS = 80;
@@ -85,7 +87,7 @@ class Analysis extends Interpreter {
     if (this.lateErrors.length) throw this.lateErrors[0];
     this.loading = false;
     this.loadChecks = this.checks;
-    this.loadCells = this.reachableCells();
+    this.loadCells = [...this.reachableCells(), ...this.timers.map(t => t.active)];
     for (const cell of [...this.loadCells, ...this.slots.values()]) {
       cell.loadValue = cell.value;
       cell.loadedAt = cell.lastWrite;
@@ -98,7 +100,24 @@ class Analysis extends Interpreter {
       for (const cell of this.slots.values()) if (cell.seeded && !isText(cell)) this.representation(cell);
     }
     for (const [element, lists] of this.listeners) if (lists.change.length) control(this, element, element.offset);
+    this.persistent = new Set(this.loadCells);
+    this.unkept.clear();
+    this.checkResetButtons();
     this.groups = groupListeners(this);
+  }
+
+  /** A reset button changes checkboxes and lists without telling the program. The compiled page would notice it. */
+  checkResetButtons() {
+    const formOf = e => { for (let p = e.parent; p; p = p.parent) if (p.tag === 'form') return p; return null; };
+    for (const e of this.page.elements) {
+      if ((e.tag !== 'button' && e.tag !== 'input') || (e.attrs.get('type') ?? '').toLowerCase() !== 'reset') continue;
+      if (this.listeners.get(e)?.click.length) continue;                // reported as a button that does something else already
+      const form = e.attrs.has('form') ? this.page.elements.find(f => f.tag === 'form' && f.id === e.attrs.get('form')) : formOf(e);
+      const inForm = c => (c.attrs.has('form') ? c.attrs.get('form') === form.id && form.id : formOf(c) === form);
+      if (form && [...this.listeners].some(([c, x]) => x.change.length && inForm(c))) {
+        this.fail(e.offset, 'This reset button changes controls that the program listens to, and tells the program nothing about it.', 'Leave the reset button out. The page cannot set controls back; reloading does.');
+      }
+    }
   }
 
   /** The variables and array items that a handler can still get at. Locals of finished functions are gone. */
@@ -114,7 +133,7 @@ class Analysis extends Interpreter {
     const visitValue = value => {
       if (value.k === 'mixed') for (const x of value.alternatives) visitValue(x.value);
       else if (value.k === 'function') visitScope(value.scope);
-      else if (value.k === 'array') for (const item of value.items) visitCell(item);
+      else if (isContainer(value)) for (const item of value.items) visitCell(item);
     };
     visitScope(this.globals);
     for (const { click, change } of this.listeners.values()) for (const x of [...click, ...change]) visitValue(x.value);
@@ -170,15 +189,21 @@ class Analysis extends Interpreter {
   study() {
     let settled = false;
     for (let round = 0; ; round++) {
+      this.roundNumber = round;
       if (round > MAX_ROUNDS) this.fail(0, 'This program keeps finding new kinds of values.', 'Use numbers and a few fixed texts.');
       this.grew = false;
       const problem = this.round();
       if (this.grew) continue;
+      const notHeld = this.timers.filter(t => !isHeldAtLoad(this, t) || this.results.some(r => r.held.get(t) === false));
+      if (notHeld.length) { for (const t of notHeld) t.isHeld = false; continue; }
+      const wrongGuesses = this.timers.filter(t => !guessHoldsAtLoad(this, t) || this.results.some(r => r.guesses.get(t) === false));
+      if (wrongGuesses.length) { for (const t of wrongGuesses) nextGuess(this, t); continue; }
       if (problem) {
         if (problem.group?.members.length > 1) { this.split(problem.group); continue; }
         throw problem.error;
       }
       if (this.lateErrors.length) throw this.lateErrors[0];
+      checkHolders(this);
       if (settled) {
         // The derived parts were assumed fresh in this round. Check that they still are.
         const wrong = [...this.derived.keys()].filter(cell => !this.freshViews.get(cell));
@@ -205,6 +230,7 @@ class Analysis extends Interpreter {
       cell.flags = null;
       cell.value = isText(cell) ? text(OLD_TEXT) : this.derived.get(cell) ?? this.representations.get(cell)?.current() ?? cell.loadValue;
     }
+    for (const t of this.timers) t.active.value = startValue(this, t);
     this.studyViews();
     let problem = null;
     for (const group of [...this.groups]) {
@@ -222,25 +248,36 @@ class Analysis extends Interpreter {
   }
 
   runGroup(group) {
+    this.group = group;
+    this.unkept.clear();
+    const guesses = new Map(), held = new Map();
     const columns = this.columns = new Columns(this, group.members.length);
     const changes = Object.assign(new Map(), { places: new Map() }), texts = new Map(), stale = new Set();
     const depth = this.branches.length;
     const run = () => {
       const log = this.branches.at(-1).log;
+      takeAsFacts(this);
       if (group.kind === 'click') {
         // A disabled button does not react.
         const off = columns.pick(group.members.map(m => this.isDisabled(m.element)));
         const d = this.decide(off.node);
         if (d === undefined) { this.enter(this.not(off.node)); runListeners(this, group, columns); this.leave(); }
         else if (d === 0) runListeners(this, group, columns);
+      } else if (group.kind === 'timer') {
+        const runs = group.timer.active.value.node, d = this.decide(runs);
+        if (d === undefined) { this.enter(runs); runListeners(this, group, columns); this.leave(); }
+        else if (d === 1) runListeners(this, group, columns);
       } else {
-        if (group.kind === 'change') this.controlsChanged(group.members.map(m => m.element));
+        this.controlsChanged(group.members.map(m => m.element));
         runListeners(this, group, columns);
       }
+      checkKept(this);
       this.settleArrays([...log.keys()]);
+      for (const t of this.timers) { guesses.set(t, guessHolds(this, t)); held.set(t, isHeldNow(this, t)); }
       for (const cell of [...log.keys()]) {
         if (cell.flag) { if (this.decide(cell.value.node) !== 1) stale.add(cell.flag); continue; }
         if (this.derived.has(cell) || cell.value === log.get(cell)) continue;
+        if (this.timers.some(t => t.active === cell && t.guess?.kind !== 'own')) continue;   // follows from something else
         if (isText(cell)) { texts.set(cell, cell.value); continue; }
         for (const [state, node] of this.representation(cell).encode(cell.value)) { changes.set(state, node); changes.places.set(state, cell.at); }
       }
@@ -249,13 +286,13 @@ class Analysis extends Interpreter {
       // The handler may only fail with the values the program starts with. Whatever it changed so far can change,
       // so look again with those unknown.
       if (error instanceof CompileError) {
-        for (const b of this.branches.slice(depth)) for (const cell of b.log.keys()) if (cell.loadValue && !isText(cell) && !this.derived.has(cell)) this.representation(cell);
+        for (const b of this.branches.slice(depth)) for (const cell of b.log.keys()) if (cell.loadValue && !isText(cell) && !this.derived.has(cell) && !this.timers.some(t => t.active === cell)) this.representation(cell);
       }
       throw error;
     } });
     columns.close();
     this.columns = null;
-    return { group, columns, changes, texts, stale, inputs: new Map(this.rangeOfInput) };
+    return { group, columns, changes, texts, stale, guesses, held, inputs: new Map(this.rangeOfInput) };
   }
 
   isDisabled(element) {
@@ -269,7 +306,7 @@ class Analysis extends Interpreter {
    */
   settleArrays(changed) {
     const listOf = value => (value.k === 'mixed' ? value.alternatives : [{ when: this.one, value }]);
-    const isNew = v => v.k === 'array' && !v.permanent;
+    const isNew = v => isContainer(v) && !v.permanent;
     const queue = changed.filter(cell => !cell.flag && listOf(cell.value).some(x => isNew(x.value)));
     if (!queue.length) return;
     const holders = array => [...this.loadCells].filter(c => listOf(c.value).some(x => x.value === array));
@@ -277,16 +314,22 @@ class Analysis extends Interpreter {
       const cell = queue.shift();
       const list = listOf(cell.value), home = cell.loadValue;
       const say = (message, hint) => this.fail(cell.at, message, hint);
-      if (home?.k !== 'array') say(`\`${cell.name}\` starts without an array and gets one later.`, 'Give it an array of full size at the start.');
+      const wanted = list.find(x => isNew(x.value))?.value ?? home;
+      if (!home || home.k !== wanted.k) {
+        if (wanted.k === 'object') say(`\`${cell.name}\` starts without an object and gets one later.`, 'Give it an object with all its properties at the start.');
+        say(`\`${cell.name}\` starts without an array and gets one later.`, 'Give it an array of full size at the start.');
+      }
       const n = home.items.length;
       for (const { value, when } of list) {
-        if (value.k !== 'array') say(`\`${cell.name}\` can be an array or something else.`, 'Always keep an array in it.');
-        if (value.items.length !== n) say(`\`${cell.name}\` changes from ${n} to ${value.items.length} items. Arrays must keep their length.`, 'Make the array full-size at the start, and count in a variable how much of it is used.');
+        if (value.k !== home.k) say(`\`${cell.name}\` can be ${describe(home)} or something else.`, `Always keep ${describe(home)} in it.`);
+        if (home.k === 'object') {
+          if (String(value.keys) !== String(home.keys)) say(`\`${cell.name}\` changes from { ${home.keys.join(', ')} } to { ${value.keys.join(', ')} }. An object must keep the same properties, in the same order.`, 'Write all the properties every time, or copy the old ones first: { ...old, name: value }.');
+        } else if (value.items.length !== n) say(`\`${cell.name}\` changes from ${n} to ${value.items.length} items. Arrays must keep their length.`, 'Make the array full-size at the start, and count in a variable how much of it is used.');
         const isShared = () => holders(value).some(c => c !== cell && listOf(c.value).some(x => x.value === value && !this.neverBoth(x.when, when)));
-        if (value !== home && (value.permanent || isShared())) say(`\`${cell.name}\` ends up sharing its array with another variable.`, 'Copy the values: other.slice().');
+        if (value !== home && (value.permanent || isShared())) say(`\`${cell.name}\` ends up sharing its ${home.k} with another variable.`, home.k === 'array' ? 'Copy the values: other.slice().' : 'Copy the object: { ...other }.');
       }
       if (this.loadCells.some(c => c !== cell && listOf(c.loadValue).concat(listOf(c.value)).some(x => x.value === home))) {
-        say(`\`${cell.name}\` gets a new array, but another variable still uses the old one.`, 'Change the values in a loop instead of making a new array.');
+        say(`\`${cell.name}\` gets a new ${home.k}, but another variable still uses the old one.`, `Change the values in it instead of making a new ${home.k}.`);
       }
       const items = home.items.map((_, i) => list.reduce((rest, x) => this.merge(x.when, x.value.items[i].value, rest), UNSET));
       this.put(cell, home);
@@ -365,7 +408,7 @@ class Analysis extends Interpreter {
     // A control changes by itself. That only works when every change also runs a handler, which may run the view.
     const controls = [...reads].filter(c => c.isControl);
     if (controls.some(c => this.connected(c).some(e => !this.listeners.get(e)?.change.length))) return null;
-    const values = [...changes].filter(([, value]) => value.k === 'text' || value.k === 'bool');
+    const values = [...changes].filter(([, value]) => ['text', 'bool', 'str'].includes(value.k));
     return { values, controls, reads: [...reads].filter(c => c.loadValue !== undefined) };
   }
 
@@ -468,7 +511,7 @@ class Analysis extends Interpreter {
       return d !== 0 && d !== 'never';
     };
     this.findRanges(start);
-    for (const c of checks) if (fails(c) && (!c.needs || c.needs.some(fails))) this.warn(c.node, c.message, c.hint);
+    for (const c of checks) if (fails(c) && (!c.needs || c.needs.some(fails))) (c.refuse ? this.fail(c.node, c.message, c.hint) : this.warn(c.node, c.message, c.hint));
   }
 
   // ---------------------------------------------------------------- 5. the AppModel
@@ -533,7 +576,8 @@ class Analysis extends Interpreter {
           else if (!this.alwaysDisabled(m.element)) found.push({ kind, el: m.element.key, ev, args, order: m.element.order });
         });
       }
-      sources.push(...found.sort((a, b) => a.order - b.order).map(({ order: _, ...source }) => source));
+      if (kind === 'timer') { this.checkTimerCount(found); sources.push(...found); }
+      else sources.push(...found.sort((a, b) => a.order - b.order).map(({ order: _, ...source }) => source));
     }
     const ev = graph.input('ev');
     const next = state.map((s, i) => graph.state(i));
@@ -552,6 +596,7 @@ class Analysis extends Interpreter {
       const value = this.derived.get(cell) ?? this.representations.get(cell)?.current() ?? cell.loadValue;
       const { prop, el, name } = cell.slot;
       if (prop === 'text') slots.push({ prop, el, text: copyText(value.text), at: this.page.position(cell.at ?? 0) });
+      else if (prop === 'style') slots.push(...this.styleClasses(cell).map(([className, id]) => ({ prop: 'class', el, name: className, node: copy(this.equal(value.node, this.graph.constant(id))) })));
       else if (prop === 'class') slots.push({ prop, el, name, node: copy(value.node) });
       else slots.push({ prop, el, node: copy(value.node) });
     }
@@ -588,6 +633,39 @@ class Analysis extends Interpreter {
       if (!divide(i => `${leader[i]} ${copy(next[i]).id}`)) break;
     }
     return leader.map((x, i) => (isPagePart[i] ? x : i));
+  }
+  checkTimerCount(found) {
+    if (found.length < 2) return;
+    const used = this.timers.filter(t => this.results.some(r => r.group.timer === t && r.changes.size)), second = used[1] ?? this.timers[1];
+    if (found.length > 2) this.fail((used[2] ?? second).node, `This page has ${found.length} timers. At most 2 are supported.`, 'Do everything in one timer, and count ticks for the slower parts.');
+    this.warn(second.node, 'This page has two timers. When both are due at the same moment, their order can differ from the original.', 'If they change the same things, use one timer and count its ticks.');
+  }
+
+  /** Gives every value of element.style.x a class and a rule. Returns [class name, text id] for each. */
+  styleClasses(cell) {
+    const { page } = this, { element, name } = cell.slot, css = cssName(name);
+    if (!page.styleRules) {
+      if (page.styles.some(s => /\[\s*style/i.test(s.css))) this.fail(cell.at, 'The CSS of this page looks at the style attribute, so the program cannot change styles.', 'Use a class.');
+      const head = page.elements.find(e => e.tag === 'head');
+      const node = { nodeName: 'style', tagName: 'style', attrs: [], namespaceURI: head.node.namespaceURI, childNodes: [], parentNode: head.node };
+      const style = { key: `e${page.elements.length}`, order: page.elements.length, node, tag: 'style', attrs: new Map(), parent: head, id: '', classes: [], offset: 0, isHtml: true, hasChildElements: false };
+      head.node.childNodes.push(node);
+      page.elements.push(style);
+      page.byKey.set(style.key, style);
+      page.styles.push({ css: '', start: 0, line: 1, column: 1, element: style, media: '' });
+      page.styleRules = { sheet: page.styles.at(-1), names: new Map() };
+    }
+    // The part that was in style="" is a starting value now.
+    const attribute = element.node.attrs.find(a => a.name === 'style');
+    if (attribute) attribute.value = attribute.value.split(';').filter(d => d.trim() && d.split(':')[0].trim().toLowerCase() !== css).join(';');
+    return [...cell.values].filter(Boolean).map(value => {
+      const { sheet, names } = page.styleRules, known = `${name}: ${value}`;
+      if (!names.has(known)) {
+        names.set(known, `offscript-style-${names.size + 1}`);
+        sheet.css += `.${names.get(known)}${STRONG} { ${css}: ${value} }\n`;
+      }
+      return [names.get(known), this.intern(value)];
+    });
   }
   controlOf(element) { return this.controls.find(c => c.element === element).id; }
   alwaysDisabled(element) {

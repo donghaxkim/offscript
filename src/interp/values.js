@@ -24,6 +24,9 @@ export const mixed = alternatives => ({ k: 'mixed', alternatives });
 export function kindOf(value) {
   switch (value.k) {
     case 'array': return `array:${value.id}`;
+    case 'object': return `object:${value.id}`;
+    case 'matches': return `matches:${value.id}`;
+    case 'timer': return `timer:${value.timer.id}`;
     case 'element': return `element:${value.element.key}`;
     case 'function': return `function:${value.id}`;
     case 'native': return `native:${value.name}`;
@@ -31,6 +34,8 @@ export function kindOf(value) {
     default: return value.k;
   }
 }
+/** Things made of cells: an array, or an object with a fixed set of keys. Both have their cells in `items`. */
+export const isContainer = value => value.k === 'array' || value.k === 'object';
 export const isScalar = value => value.k === 'num' || value.k === 'bool' || value.k === 'str';
 
 /** A place that holds a value: a variable, an array item or a property of an element. */
@@ -68,6 +73,8 @@ export function describe(value) {
     case 'undef': return 'undefined';
     case 'null': return 'null';
     case 'array': return value.isList ? 'a list of elements' : 'an array';
+    case 'object': return 'an object';
+    case 'timer': return 'a timer';
     case 'element': return 'an element';
     case 'function': case 'native': return 'a function';
     case 'mixed': return value.alternatives.map(x => describe(x.value)).join(' or ');

@@ -3,8 +3,10 @@
 import { CompileError } from '../errors.js';
 import { isConst } from '../graph.js';
 import { Machine } from './machine.js';
-import { Cell, Scope, UNDEFINED, NULL, UNSET, num, bool, str, text, mixed, kindOf, isScalar, describe } from './values.js';
-import { globals, readMember, writeMember, callMethod, callNative, construct, RANDOM } from './library.js';
+import { Cell, Scope, UNDEFINED, NULL, UNSET, num, bool, str, text, mixed, kindOf, isContainer, isScalar, describe } from './values.js';
+import { shortestText } from './numbers.js';
+import { keepTimer } from './timers.js';
+import { entriesOf, fixedText, globals, readMember, writeMember, callMethod, callNative, construct, RANDOM } from './library.js';
 
 const LIMITS = { iterations: 5000, unknownIterations: 300, steps: 3_000_000, nodes: 1_500_000, choices: 80 };
 
@@ -15,31 +17,25 @@ export const SEED_STATE = 0;
 export class CannotShare extends Error {}
 
 const UNSUPPORTED_STATEMENTS = {
-  SwitchStatement: ['`switch` is not supported.', 'Use if / else if.'],
   TryStatement: ['`try` is not supported.', 'Remove it: nothing here can throw.'],
   ThrowStatement: ['`throw` is not supported.', 'Use return.'],
   ClassDeclaration: ['Classes are not supported.', 'Use variables and functions.'],
-  ForInStatement: ['`for...in` is not supported.', 'Use for (let i = 0; i < list.length; i++).'],
-  LabeledStatement: ['Labels are not supported.', 'Put the inner loop in a function and use return.'],
   WithStatement: ['`with` is not supported.', 'Write the names in full.'],
   DebuggerStatement: ['`debugger` is not supported.', 'Remove it.'],
 };
 const UNSUPPORTED_EXPRESSIONS = {
-  ObjectExpression: ['Objects are not supported.', 'Use separate variables or arrays.'],
   ClassExpression: ['Classes are not supported.', 'Use variables and functions.'],
   AwaitExpression: ['`await` is not supported.', 'Use setInterval for things that take time.'],
   YieldExpression: ['Generators are not supported.', 'Use an ordinary function.'],
-  RegExpLiteral: ['Regular expressions are not supported.', 'Compare whole strings with ===.'],
+  RegExpLiteral: ['Regular expressions are not supported.', 'Compare whole texts with ===.'],
   TaggedTemplateExpression: ['Tagged templates are not supported.', 'Use an ordinary `template`.'],
   ImportExpression: ['`import` is not supported.', 'Put all the code in one <script>.'],
   MetaProperty: ['This is not supported.', 'Remove it.'],
   Super: ['Classes are not supported.', 'Use variables and functions.'],
   PrivateIdentifier: ['Classes are not supported.', 'Use variables and functions.'],
-  ChainExpression: ['`?.` is not supported.', 'Check the value with if first.'],
 };
 const HINTS_FOR_GLOBALS = {
   setTimeout: 'Use setInterval with a variable that counts the ticks.',
-  clearInterval: 'Let the timer run and return early: if (!running) return;',
   clearTimeout: 'Let a timer run and return early: if (!running) return;',
   requestAnimationFrame: 'Use setInterval at 200 ms or slower.',
   alert: 'Show the message in an element with textContent.',
@@ -48,7 +44,7 @@ const HINTS_FOR_GLOBALS = {
   sessionStorage: 'Nothing can be saved between visits without JavaScript.',
   fetch: 'Put the data in the page.', Date: 'The time is not available without JavaScript.',
   Infinity: 'Use a large number such as 999999.', NaN: 'Use a special number such as -1.',
-  Map: 'Use arrays.', Set: 'Use an array of true/false.', Object: 'Use arrays.', JSON: 'Use arrays.', Promise: 'Use setInterval for things that take time.',
+  Map: 'Use arrays.', Set: 'Use an array of true/false.', JSON: 'To copy an object, write { ...object }. For an array, [...list].', Promise: 'Use setInterval for things that take time.',
   event: 'Name it as the parameter of the handler: (event) => ...',
   isNaN: 'Numbers here are always numbers, so the check can go.', parseFloat: 'Use parseInt or Number on whole numbers.',
 };
@@ -75,10 +71,17 @@ export class Interpreter extends Machine {
     this.slots = new Map();        // what the program writes to the page: "e3 text" -> cell
     this.listeners = new Map();    // element key -> { click: [...], change: [...] }
     this.timers = [];
+    this.unkept = new Set();       // timers whose number is not in a variable yet
+    this.persistent = new Set();   // the cells that are still there when a later event comes
+    this.roundNumber = 0;
+    this.group = null;             // the listeners that are being examined
     this.whenLoaded = [];          // DOMContentLoaded and load handlers
     this.controls = [];
     this.views = new Set();        // functions without parameters that write to the page
     this.changingClasses = new Set();
+    this.queriedClasses = new Set();  // classes that querySelector asked for
+    this.wholeClassNames = new Set(); // elements with `className = ...`
+    this.liveClasses = new Map();  // classes used by getElementsByClassName -> where
     this.outside = new Map();      // array -> reads and writes that may fall before its first item
     this.grew = false;             // something new was learned, so handlers must be examined again
     this.examining = false;        // running a function only to see what it shows
@@ -111,6 +114,7 @@ export class Interpreter extends Machine {
   // ---- variables
   declare(scope, name, value, options) {
     const cell = this.newCell(value, { name, ...options });
+    if (value.k === 'timer' || value.k === 'mixed') cell.value = keepTimer(this, value, cell, cell.at);
     scope.cells.set(name, cell);
     if (this.loading) this.loadCells.push(cell);
     return cell;
@@ -123,15 +127,35 @@ export class Interpreter extends Machine {
   }
   addItem(array, value, at) {
     const cell = this.newCell(value, { name: `${array.name ?? 'array'}[${array.items.length}]`, at });
+    cell.value = keepTimer(this, value, cell, at);
     array.items.push(cell);
     if (array.permanent) this.loadCells.push(cell);
+  }
+  /** An object with a fixed set of keys. Its cells are in `items`, in the order of `keys`. */
+  newObject(entries, at, name = '') {
+    const object = { k: 'object', id: this.nextId++, permanent: this.loading, at, branch: this.branches.at(-1), keys: [], items: [] };
+    for (const [key, value] of entries) this.addKey(object, key, value, at);
+    if (name) this.nameArray(object, name);
+    return object;
+  }
+  addKey(object, key, value, at) {
+    const old = object.keys.indexOf(key);
+    if (old >= 0) { this.store(object.items[old], value, { at }); return; }     // { ...a, x: 1 }: the last one counts
+    const cell = this.newCell(value, { name: keyName(object.name ?? 'object', key), at });
+    cell.value = keepTimer(this, value, cell, at);
+    // JavaScript lists whole-number keys first, from low to high.
+    const isIndex = k => /^(0|[1-9]\d{0,8})$/.test(k);
+    const before = object.keys.findIndex(k => isIndex(key) && (!isIndex(k) || +k > +key)), i = before < 0 ? object.keys.length : before;
+    object.keys.splice(i, 0, key);
+    object.items.splice(i, 0, cell);
+    if (object.permanent) this.loadCells.push(cell);
   }
   nameArray(array, name) {
     if (array.name) return;
     array.name = name;
     array.items.forEach((cell, i) => {
-      cell.name = `${name}[${i}]`;
-      if (cell.value.k === 'array') this.nameArray(cell.value, cell.name);
+      cell.name = array.k === 'object' ? keyName(name, array.keys[i]) : `${name}[${i}]`;
+      if (isContainer(cell.value)) this.nameArray(cell.value, cell.name);
     });
   }
   read(cell) {
@@ -142,8 +166,8 @@ export class Interpreter extends Machine {
   }
   store(cell, value, node) {
     if (cell.shared) throw new CannotShare();
-    if (value.k === 'array' && cell.name) this.nameArray(value, cell.name);
-    this.assign(cell, value, node.at);
+    if (isContainer(value) && cell.name) this.nameArray(value, cell.name);
+    this.assign(cell, keepTimer(this, value, cell, node.at), node.at);
   }
 
   lookup(node, scope) {
@@ -202,8 +226,8 @@ export class Interpreter extends Machine {
   checkInside(alternative, node, what) {
     this.checks.push({
       path: this.path(), bad: alternative.when, node: alternative.outside.node, inputs: new Map(this.rangeOfInput),
-      message: `\`${this.code(alternative.outside.node)}\` can be outside the array here, where JavaScript gives undefined and ${what} goes wrong.`,
-      hint: `Check the index first: if (i >= 0 && i < ${alternative.outside.length}).`,
+      message: alternative.outside.message ?? `\`${this.code(alternative.outside.node)}\` can be outside the array here, where JavaScript gives undefined and ${what} goes wrong.`,
+      hint: alternative.outside.hint ?? `Check the index first: if (i >= 0 && i < ${alternative.outside.length}).`,
     });
   }
 
@@ -213,7 +237,7 @@ export class Interpreter extends Machine {
     const outside = v.k === 'mixed' && v.alternatives.find(x => x.outside);
     if (!outside) return v;
     this.checkInside(outside, node, what);
-    const rest = v.alternatives.filter(x => x !== outside);
+    const rest = v.alternatives.filter(x => x !== outside).map(x => (x.certain && v.alternatives.length === 2 ? { ...x, value: x.certain } : x));
     return rest.length === 1 ? rest[0].value : mixed(rest);
   }
 
@@ -250,6 +274,7 @@ export class Interpreter extends Machine {
       case 'mixed': return v.alternatives.map(x => ({ when: x.when, text: this.toText(x.value, node) }))
         .reduce((rest, x) => ({ text: this.selectText(x.when, x.text, rest.text) })).text;
       case 'array': this.fail(node, 'An array cannot be shown as text directly.', "Use list.join(', ').");
+      case 'object': this.fail(node, 'An object cannot be shown as text.', 'Show one of its values, for example player.name.');
       default: this.fail(node, `${describe(v)[0].toUpperCase() + describe(v).slice(1)} cannot be shown as text.`, 'Show a number or a string.');
     }
   }
@@ -257,7 +282,9 @@ export class Interpreter extends Machine {
     if (isConst(n)) return { t: 'lit', s: String(n.value) };
     if (this.isWhole(n)) return { t: 'num', node: n };
     if (n.op === 'sel') return this.selectText(n.args[0], this.numberText(n.args[1], node), this.numberText(n.args[2], node));
-    this.fail(node, `\`${this.code(node)}\` can be a fraction, and only whole numbers can be shown.`, 'Round it: Math.round(...) or Math.floor(...).');
+    const decimal = shortestText(this, n);
+    if (decimal) return decimal;
+    this.fail(node, `\`${this.code(node)}\` can be a fraction of any length, and that cannot be shown.`, 'Say how many digits: x.toFixed(2). Or round it: Math.round(x), or Math.round(x * 10) / 10.');
   }
 
   /**
@@ -286,6 +313,12 @@ export class Interpreter extends Machine {
       return result;
     };
     return visit(root);
+  }
+  /** Every value a formula can produce, or null when there are too many or it cannot be told. */
+  choices(node) {
+    const found = new Set();
+    const known = this.mapChoices(node, value => { found.add(value); return UNSET; });
+    return known && found;
   }
   /** The few values an unknown can have, or null. Text ids 0 and 1 can also come from a bare condition. */
   possibleValues(n) {
@@ -356,18 +389,20 @@ export class Interpreter extends Machine {
   }
 
   get frame() { return this.calls[this.calls.length - 1]; }
-  get loop() { const f = this.frame; return f.loops[f.loops.length - 1]; }
 
-  /** 1 when the rest of this block must not run: after return, break or continue. */
-  stopped() {
-    const { returned } = this.frame, loop = this.loop;
-    const flag = cell => cell.value.node;
-    return loop ? this.or(flag(returned), this.or(flag(loop.broke), flag(loop.continued))) : flag(returned);
-  }
+  /** The flags that end a block: after return, and after break or continue in any loop around it. */
+  stopFlags(loops = this.frame.loops) { return [this.frame.returned, ...loops.toReversed().flatMap(l => [l.broke, l.continued])]; }
+  /** 1 when the rest of this block must not run. */
+  stopped(flags = this.stopFlags()) { return flags.map(cell => cell.value.node).reduceRight((rest, flag) => this.or(flag, rest), this.zero); }
   goOnUnless(stop) {
     this.enter(this.not(stop));
-    const loop = this.loop;
-    for (const cell of [this.frame.returned, loop?.broke, loop?.continued]) if (cell) this.put(cell, bool(this.zero));
+    for (const cell of this.stopFlags()) this.put(cell, bool(this.zero));
+  }
+  /** The loop (or switch) that a break or continue belongs to. */
+  loopFor(node) {
+    const { loops } = this.frame;
+    if (node.label) return loops.find(l => l.labels.includes(node.label.name));
+    return node.type === 'BreakStatement' ? loops.at(-1) : loops.findLast(l => !l.isSwitch);
   }
 
   runBlock(body, scope) {
@@ -410,8 +445,18 @@ export class Interpreter extends Machine {
         return;
       }
       case 'BreakStatement': case 'ContinueStatement':
-        this.put(node.type === 'BreakStatement' ? this.loop.broke : this.loop.continued, bool(this.one));
+        this.put(node.type === 'BreakStatement' ? this.loopFor(node).broke : this.loopFor(node).continued, bool(this.one));
         return;
+      case 'LabeledStatement': {
+        let inner = node, names = [];
+        while (inner.type === 'LabeledStatement') { names.push(inner.label.name); inner = inner.body; }
+        if (!/^(For|While|DoWhile)/.test(inner.type)) this.fail(node, 'Labels are only supported on loops.', 'Put the code in a function and use return.');
+        inner.labels = names;
+        this.run(inner, scope);
+        return;
+      }
+      case 'SwitchStatement': this.runSwitch(node, scope); return;
+      case 'ForInStatement': this.runForIn(node, scope); return;
       case 'ForStatement': this.runFor(node, scope); return;
       case 'WhileStatement': this.runLoop(node, scope, { test: () => this.evaluate(node.test, scope) }); return;
       case 'DoWhileStatement': this.runLoop(node, scope, { test: () => this.evaluate(node.test, scope), testFirst: false }); return;
@@ -438,8 +483,9 @@ export class Interpreter extends Machine {
         const cell = scope.find(pattern.name);
         if (!declaring) { this.assignName(pattern, value, scope, node); return; }
         cell.ready = true;
-        if (value.k === 'array') this.nameArray(value, pattern.name);
-        this.assign(cell, value, node.at);
+        cell.first = node;
+        if (isContainer(value)) this.nameArray(value, pattern.name);
+        this.assign(cell, keepTimer(this, value, cell, node.at), node.at);
         return;
       }
       case 'ArrayPattern': {
@@ -465,7 +511,24 @@ export class Interpreter extends Machine {
         return;
       }
       case 'MemberExpression': this.assignTo(pattern, value, scope, node); return;
-      default: this.fail(pattern, 'Taking objects apart with { } is not supported.', 'Use arrays, or read the values one by one.');
+      case 'ObjectPattern': {
+        const missing = this.isMissing(value);
+        if (this.decide(missing) !== 0 && pattern.properties.length) this.fail(node, `\`${this.code(node)}\` can be ${describe(this.resolve(value))} here, so it cannot be taken apart.`, 'Check it with if first.');
+        const used = [];
+        for (const p of pattern.properties) {
+          if (p.type === 'RestElement') {
+            this.bind(p.argument, this.newObject(entriesOf(this, value, node).filter(([k]) => !used.includes(k)), p.at), scope, declaring, node);
+            continue;
+          }
+          const name = p.computed ? fixedText(this, this.evaluate(p.key, scope)) : p.key.name ?? String(p.key.value);
+          if (name === null) this.fail(p.key, 'This name is not fixed.', 'Write object[name] instead.');
+          used.push(name);
+          const place = { ...p, type: 'MemberExpression', object: node, property: p.key };
+          this.bind(p.value, this.resolve(readMember(this, value, { k: 'name', name }, place)), scope, declaring, node);
+        }
+        return;
+      }
+      default: this.fail(pattern, 'This is not supported.', 'Use ordinary variables.');
     }
   }
   /** 0/1: is this undefined (or null)? */
@@ -529,8 +592,8 @@ export class Interpreter extends Machine {
   }
 
   runLoop(node, scope, { test, body = () => this.run(node.body, scope), update, testFirst = true }) {
-    const flag = () => this.newCell(bool(this.zero));
-    const loop = { broke: flag(), continued: flag() };
+    const loop = this.newLoop(node);
+    const outer = this.stopFlags();                // after `break outer` or return, this loop ends too
     this.frame.loops.push(loop);
     let opened = 0, unknown = 0;
     for (let round = 0; ; round++) {
@@ -549,13 +612,71 @@ export class Interpreter extends Machine {
       if (round >= LIMITS.iterations) this.fail(node, `This loop runs more than ${LIMITS.iterations} times.`, 'Use a shorter loop: every round becomes part of the page.');
       this.put(loop.continued, bool(this.zero));
       body();
-      const stop = this.or(this.frame.returned.value.node, loop.broke.value.node), d = this.decide(stop);
+      const stop = this.or(outer[0].value.node, this.or(loop.broke.value.node, this.stopped(outer.slice(1)))), d = this.decide(stop);
       if (d === 1) break;
       if (d === undefined) { this.goOnUnless(stop); opened++; }
       this.put(loop.continued, bool(this.zero));
       update?.();
     }
     while (opened--) this.leave();
+    this.frame.loops.pop();
+  }
+
+  newLoop(node) {
+    const flag = () => this.newCell(bool(this.zero));
+    return { broke: flag(), continued: flag(), labels: node.labels ?? [], isSwitch: node.type === 'SwitchStatement' };
+  }
+
+  /** for (const key in object): the keys as text. */
+  runForIn(node, scope) {
+    const source = this.inside(this.evaluate(node.right, scope), node.right);
+    let keys;
+    if (source.k === 'object') keys = source.keys;
+    else if (source.k === 'array' && !source.isList) keys = source.items.map((_, i) => String(i));
+    else this.fail(node.right, `\`${this.code(node.right)}\` is ${describe(source)}. \`for...in\` works on one object with fixed keys.`, 'For arrays, use for (const x of list).');
+    let i = 0;
+    this.runLoop(node, scope, {
+      test: () => this.boolean(i < keys.length),
+      body: () => {
+        const inner = new Scope(scope), key = this.string(keys[i++]);
+        if (node.left.type === 'VariableDeclaration') {
+          if (node.left.kind !== 'var') this.hoist([node.left], inner);
+          this.bind(node.left.declarations[0].id, key, inner, node.left.kind !== 'var', node.left);
+        } else this.bind(node.left, key, scope, false, node.left);
+        this.run(node.body, inner);
+      },
+    });
+  }
+
+  runSwitch(node, scope) {
+    const value = this.evaluate(node.discriminant, scope), inner = new Scope(scope);
+    this.hoist(node.cases.flatMap(c => c.consequent), inner);
+    // Which case does it start at? Tests run from top to bottom until one fits; `default` waits for the end.
+    let none = this.one;
+    const starts = node.cases.map(c => {
+      if (!c.test) return null;
+      if (this.decide(none) === 0) return this.zero;
+      if (hasEffects(c.test)) this.fail(c.test, 'This `case` calls something or changes something.', 'Use if / else if.');
+      const fits = this.same(value, this.evaluate(c.test, inner), c.test, true), here = this.and(none, fits);
+      none = this.and(none, this.not(fits));
+      return here;
+    });
+    const loop = this.newLoop(node);
+    this.frame.loops.push(loop);
+    let running = this.zero;                       // 1 when this case starts here, or is reached from the one above
+    node.cases.forEach((c, i) => {
+      running = this.or(starts[i] ?? none, running);
+      if (!c.consequent.length) return;
+      const depth = this.branches.length, d = this.decide(running);
+      if (d !== 0) {
+        if (d === undefined) this.enter(running);
+        const stop = this.stopped(), done = this.decide(stop);
+        if (done === undefined) this.goOnUnless(stop);
+        if (done !== 1) this.runBlock(c.consequent, inner);
+        while (this.branches.length > depth) this.leave();
+      }
+      if (alwaysEnds(c.consequent)) running = this.zero;
+    });
     this.frame.loops.pop();
   }
 
@@ -570,7 +691,8 @@ export class Interpreter extends Machine {
   }
 
   call(value, args, node, thisValue = UNDEFINED) {
-    return this.each(value, f => {
+    // fs[i]() past the end of the array is undefined, which cannot be called.
+    return this.each(this.inside(value, node.callee ?? node, 'calling it'), f => {
       if (f.k === 'native') return callNative(this, f, args, node);
       if (f.k !== 'function') this.fail(node.callee ?? node, `\`${this.code(node.callee ?? node)}\` is ${describe(f)}, not a function.`, 'Check the name.');
       return this.callFunction(f, args, node, thisValue);
@@ -621,7 +743,7 @@ export class Interpreter extends Machine {
       case 'Identifier': return node.name === 'undefined' ? UNDEFINED : this.readName(node, scope);
       case 'ThisExpression': {
         const value = this.frame.thisValue.get?.() ?? this.frame.thisValue;
-        if (value.k === 'undef') this.fail(node, '`this` is not an element here.', 'Use a named element, or event.currentTarget.');
+        if (value.k === 'undef') this.fail(node, '`this` is nothing here.', 'Use the name of the element or object, or event.currentTarget.');
         return value;
       }
       case 'TemplateLiteral': {
@@ -641,6 +763,8 @@ export class Interpreter extends Machine {
         }
         return this.newArray(values, node.at, name);
       }
+      case 'ObjectExpression': return this.objectLiteral(node, scope, name);
+      case 'ChainExpression': return this.chain(node, scope);
       case 'FunctionExpression': return this.closure(node, scope, node.id?.name ?? name);
       case 'ArrowFunctionExpression': return this.closure(node, scope, name, this.frame.thisValue);
       case 'SequenceExpression': return node.expressions.map(e => this.evaluate(e, scope)).pop();
@@ -669,6 +793,43 @@ export class Interpreter extends Machine {
         this.fail(node, message, hint);
       }
     }
+  }
+
+  objectLiteral(node, scope, name) {
+    const entries = [];
+    const add = (key, value) => { const old = entries.find(e => e[0] === key); if (old) old[1] = value; else entries.push([key, value]); };
+    for (const p of node.properties) {
+      if (p.type === 'SpreadElement') {
+        for (const [key, value] of entriesOf(this, this.evaluate(p.argument, scope), p.argument)) add(key, value);
+        continue;
+      }
+      if (p.kind !== 'init') this.fail(p, `\`${p.kind}\` in an object is not supported.`, 'Use an ordinary function in the object.');
+      const key = p.computed ? fixedText(this, this.evaluate(p.key, scope)) : p.key.name ?? String(p.key.value);
+      if (key === null) this.fail(p.key, 'The name of this property is not fixed.', 'Write all the names out, and choose between them with object[name].');
+      if (key === '__proto__') this.fail(p, '`__proto__` is not supported.', 'Pick another name.');
+      add(key, this.evaluate(p.value, scope, /Function/.test(p.value.type) ? key : ''));
+    }
+    return this.newObject(entries, node.at, name);
+  }
+
+  /** a?.b.c(): when a is null or undefined, everything after it is skipped and the result is undefined. */
+  chain(node, scope) {
+    const outer = this.skips, depth = this.branches.length;
+    this.skips = [];
+    let result;
+    try { result = this.evaluate(node.expression, scope); }
+    catch (error) { if (error !== SKIPPED) throw error; result = UNDEFINED; }
+    for (const missing of this.skips.toReversed()) { this.leave(); result = this.merge(missing, UNDEFINED, result); }
+    this.skips = outer;
+    if (this.branches.length !== depth) throw new Error('Unbalanced branches after ?.');
+    return this.resolve(result);
+  }
+  /** The value in front of `?.`, on the path where it is not missing. */
+  present(value) {
+    const missing = this.isMissing(value), d = this.decide(missing);
+    if (d === 1) throw SKIPPED;
+    if (d === undefined) { this.enter(this.not(missing)); this.skips.push(missing); }
+    return this.resolve(value);
   }
 
   literal(node) {
@@ -825,9 +986,9 @@ export class Interpreter extends Machine {
 
   /** The object and key of `object.key` or `object[key]`. */
   member(node, scope) {
-    if (node.optional) this.fail(node, '`?.` is not supported.', 'Check the value with if first.');
     if (node.object.type === 'Super') this.fail(node, 'Classes are not supported.', 'Use variables and functions.');
-    const object = this.evaluate(node.object, scope);
+    let object = this.evaluate(node.object, scope);
+    if (node.optional) object = this.present(object);
     const key = node.computed ? this.evaluate(node.property, scope) : { k: 'name', name: node.property.name };
     return { object, key };
   }
@@ -869,14 +1030,23 @@ export class Interpreter extends Machine {
   }
 
   callExpression(node, scope) {
-    if (node.optional) this.fail(node, '`?.` is not supported.', 'Check the value with if first.');
     const { callee } = node;
     if (callee.type === 'Super') this.fail(node, 'Classes are not supported.', 'Use variables and functions.');
     let method = null, f = null;
     if (callee.type === 'MemberExpression') {
       method = this.member(callee, scope);
-      if (callee.computed && method.key.k !== 'str') { f = this.resolve(readMember(this, method.object, method.key, callee)); method = null; }
-    } else f = this.evaluate(callee, scope);
+      const onArray = callee.computed && method.key.k !== 'str' && this.resolve(method.object).k !== 'object';
+      if (onArray || node.optional) {
+        f = readMember(this, method.object, method.key, callee);
+        if (node.optional) {
+          // element.focus?.(): only for functions that the program itself put in an object.
+          f = this.present(this.resolve(f));
+          const args = this.args(node, scope);
+          return this.resolve(this.call(f, args, node, method.object) ?? UNDEFINED);
+        }
+        method = null;
+      }
+    } else { f = this.evaluate(callee, scope); if (node.optional) f = this.present(f); }
     // Array.from({ length: 9 }, ...) is the one place where an object makes sense.
     if (method?.object.k === 'native' && method.object.name === 'Array' && method.key.name === 'from') return callMethod(this, method, node, scope, null);
     const args = this.args(node, scope);
@@ -886,6 +1056,19 @@ export class Interpreter extends Machine {
     return node.arguments.flatMap(a => (a.type === 'SpreadElement' ? this.itemsOf(this.evaluate(a.argument, scope), a.argument) : [this.evaluate(a, scope)]));
   }
 }
+
+/** Thrown inside `a?.b` when a is certainly missing. */
+const SKIPPED = new Error('skipped');
+
+const keyName = (object, key) => (/^[A-Za-z_$][\w$]*$/.test(key) ? `${object}.${key}` : `${object}['${key}']`);
+
+/** Could evaluating this change something, or call something that does? */
+function hasEffects(node) {
+  if (/Call|New|Assignment|Update|Yield|Await/.test(node.type)) return true;
+  return Object.entries(node).some(([name, x]) => name !== 'source' && [x].flat().some(y => y?.type && hasEffects(y)));
+}
+/** Does this list of statements certainly not run on into the next case? */
+const alwaysEnds = body => body.some(s => ['BreakStatement', 'ReturnStatement', 'ContinueStatement'].includes(s.type) || (s.type === 'BlockStatement' && alwaysEnds(s.body)));
 
 /** Thrown while examining a function that turns out not to be a pure view of the state. */
 export class NotAView extends Error {}
@@ -897,7 +1080,8 @@ function patternNames(pattern, vm) {
     case 'ArrayPattern': return pattern.elements.flatMap(e => (e ? patternNames(e, vm) : []));
     case 'AssignmentPattern': return patternNames(pattern.left, vm);
     case 'RestElement': return patternNames(pattern.argument, vm);
-    default: return vm.fail(pattern, 'Taking objects apart with { } is not supported.', 'Use arrays, or read the values one by one.');
+    case 'ObjectPattern': return pattern.properties.flatMap(p => patternNames(p.type === 'RestElement' ? p : p.value, vm));
+    default: return vm.fail(pattern, 'This is not supported.', 'Use ordinary variables.');
   }
 }
 /** Every `var` in a function, however deep, but not inside inner functions. */
@@ -906,7 +1090,7 @@ function varNames(body, vm) {
   const visit = node => {
     if (!node || typeof node.type !== 'string' || /Function/.test(node.type)) return;
     if (node.type === 'VariableDeclaration' && node.kind === 'var') for (const d of node.declarations) out.push(...patternNames(d.id, vm));
-    for (const name of ['body', 'consequent', 'alternate', 'init', 'left', 'block', 'finalizer']) {
+    for (const name of ['body', 'consequent', 'alternate', 'init', 'left', 'block', 'finalizer', 'cases']) {
       const child = node[name];
       if (Array.isArray(child)) child.forEach(visit); else if (child?.type) visit(child);
     }
