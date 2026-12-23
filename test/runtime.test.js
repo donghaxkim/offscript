@@ -184,6 +184,8 @@ test('without random() the generator starts at 12345', async () => {
 });
 
 const parts = () => model([['on', 0]], ({ s: [on1], op, on }) => ({
+  // The emitter only knows from this list that `cb` is no button, and has to be switched off by the browser.
+  controls: [{ id: 0, el: 'cb', kind: 'checkbox', init: 0, optionCount: 0 }],
   sources: [{ kind: 'click', el: 'b0', ev: 1, args: [] }], next: [on(on1, { 1: op('not', on1) })],
   slots: [...['i', 'f', 'g'].map(el => ({ prop: 'hidden', el, node: on1 })), { prop: 'disabled', el: 'b1', node: on1 },
     { prop: 'disabled', el: 'cb', node: on1 }, { prop: 'hidden', el: 'own', node: on1 },

@@ -120,16 +120,15 @@ All numbers are from 23 December 2026, in Chromium 159 on Linux. The browser tes
 
 | What | Command | Result |
 |---|---|---|
-| All tests | `npm test` | 586 of 586 pass, in about 10 minutes |
-| The same random clicks go to the original, with JavaScript on, and to the compiled page, with JavaScript off. Text, size, position and styles of every element are compared after each one. | `node test/prove.js calculator counter tictactoe total calc ttt` | 6 apps, 300 events each, 2 series: 3,600 events, no differences |
-| The same for pizza and memory | `node test/prove.js pizza memory` | See below |
-| Snake: every stored value of one page is checked against what the program should have done | `node test/trace.js snake` | 598 steps, none wrong |
-| The same, with the browser slowed down 4 times | `node test/trace.js snake --slowdown 4` | 604 steps, none wrong |
-| Small random programs in the browser | `node test/fuzz-browser.js --programs 100 --clicks 30 --seed 1` | 100 programs, no failures (run shortly before the last changes to the compiler) |
+| All tests | `npm test` | 782 of 782 pass, in about 12 minutes |
+| The same random clicks go to the original, with JavaScript on, and to the compiled page, with JavaScript off. Text, size, position and styles of every element are compared after each one. | `node test/prove.js calculator counter memory pizza tictactoe total calc ttt` | 8 apps, 300 events each, 2 series: 4,800 events, no differences |
+| Snake: every stored value of one page is checked against what the program should have done | `node test/trace.js snake` | 590 steps, none wrong |
+| The same, with the browser slowed down 4 times | `node test/trace.js snake --slowdown 4` | 578 steps, none wrong |
+| Small random programs in the browser | `node test/fuzz-browser.js --programs 100 --clicks 30 --seed 7` | 100 programs, no failures |
 | Random formulas: the CSS result against JavaScript | part of `npm test` | 55,000 per run, none wrong |
-| Bugs put in on purpose, to see if the comparison notices | part of `npm test` | 11 of 11 found |
+| Bugs put in on purpose, to see if the comparison notices | part of `npm test` | 13 of 13 found |
 
-**Pizza and memory** have animated colours and sizes. With those animations the comparison stopped in 3 of 4 runs: it caught the two pages at slightly different moments of the same fade. With the CSS transitions taken out of both pages there were no differences in 1,200 events. That run used a one-off script which is not in this repository.
+Fades and other CSS animations of the page are brought to their end before each comparison, so what happens halfway is not compared.
 
 This is evidence, not proof. The tests compare what appears on the screen, in one browser engine. They do not check hovering, very fast double presses, or screen readers.
 

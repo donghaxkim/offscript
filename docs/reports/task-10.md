@@ -48,3 +48,24 @@ A transparent `<label>` lies over the element. Pressing it presses a hidden butt
 2. `Math.max` as a table entry got a third argument, `undefined`, and returned NaN, so a large constant got no warning.
 3. Clicking at random points and not in the middle showed that a label must have the round corners of its element (Connect Four).
 4. Finishing *all* animations also finished a hand-written page's memory. Animations of variables only are left alone.
+
+## Final results
+Chromium 159, 23 December 2026, `PLAYWRIGHT_BROWSERS_PATH` and `OFFSCRIPT_PLAYWRIGHT` set. `src/` is the same in all of them (commit 58b6451 and later).
+
+| Command | Result |
+|---|---|
+| `npm test` | 782 tests, 782 pass |
+| `node test/prove.js total calc ttt calculator counter memory pizza tictactoe` | 300 events x 2 seeds each, 4,800 events: no differences, no warnings |
+| `node test/fuzz-browser.js --programs 100 --clicks 30 --seed 7` | 100 programs, 0 failures |
+| `node test/trace.js snake` | 590 steps, 0 wrong; 289 clicks and 300 ticks, none lost |
+| `node test/trace.js snake --slowdown 4` | 578 steps, 0 wrong |
+
+- **The run before this one had 1 failure of 782**, in `runtime.test.js`, "hidden keeps inline, flex and grid". The test was out of date: its hand-written model disabled a checkbox without listing it as a control, and passed only because disabled *buttons* used to ignore the mouse. The front end refuses to disable anything but a button, so no page can get there. The model in the test now lists the control.
+- The first run of the random programs found the disabled-button fault above; the result in the table is after the fix.
+
+## What remains
+- The limits of the click layer above, and a listener around real buttons that also reacts beside them (refused).
+- The warning for large numbers can miss growth that needs a long, special order of events, or that is slower than 20,000 events.
+- `:active` rules of the page may now show on a disabled button while it is pressed. Not compared.
+- The page's own endless animations are compared standing still, at their start.
+- `repository` in `package.json` is for the owner, and with it the link to `JOURNEY.md` on npm.
