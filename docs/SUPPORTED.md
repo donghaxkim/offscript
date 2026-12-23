@@ -331,6 +331,7 @@ A warning means the page was written, and one case may differ. If the compiler c
 |---|---|---|
 | Dividing by something that can be 0. JavaScript gives Infinity or NaN; CSS gives another number. | `if (Math.floor(100 / n) > 20) word = 'hard';` | `if (n !== 0 && Math.floor(100 / n) > 20) word = 'hard';` |
 | Asking for an element by a class that perhaps no element has. JavaScript stops with an error; the page goes on. | `$('note').classList.toggle('on'); document.querySelector('.on').hidden = true;` | `$('note').classList.toggle('on'); const found = document.querySelector('.on'); if (found) found.hidden = true;` |
+| Using something that can be `null`. JavaScript stops with an error; the page goes on. | `if (n > 5) first = tabs[0]; first.hidden = true;` | `if (n > 5) first = tabs[0]; if (first) first.hidden = true;` |
 | Writing past the end of an array. JavaScript makes it longer; the page ignores it. | `list[n] = 5;` | `if (n < 4) list[n] = 5;` |
 | `console.log` is left out. | `console.log(n);` | `$('out').textContent = n;` |
 

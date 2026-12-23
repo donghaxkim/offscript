@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><title>Memory</title>
+<style>.grid{display:grid;grid-template-columns:repeat(4,70px);gap:6px}.card{height:70px;font-size:2rem}.card.matched{opacity:.4}</style></head>
+<body>
+<div class="grid" id="grid"></div><p>Moves: <span id="moves">0</span></p>
+<script>
+const emojis = ['🍎', '🍌', '🍇', '🍒'];
+const deck = [...emojis, ...emojis];
+for (let i = deck.length - 1; i > 0; i--) {
+  const j = Math.floor(Math.random() * (i + 1));
+  [deck[i], deck[j]] = [deck[j], deck[i]];
+}
+const grid = document.getElementById('grid');
+let first = null, second = null, timer = null, moves = 0;
+function turnBack() {
+  clearInterval(timer);
+  timer = null;
+  first.textContent = '?';
+  second.textContent = '?';
+  first = null;
+}
+deck.forEach(emoji => {
+  const card = document.createElement('button');
+  card.className = 'card';
+  card.textContent = '?';
+  card.addEventListener('click', () => {
+    if (timer || card === first || card.classList.contains('matched')) return;
+    card.textContent = emoji;
+    if (!first) { first = card; return; }
+    moves++;
+    document.getElementById('moves').textContent = moves;
+    if (first.textContent === card.textContent) {
+      first.classList.add('matched'); card.classList.add('matched');
+      first = null;
+    } else {
+      second = card;
+      timer = setInterval(turnBack, 800);
+    }
+  });
+  grid.appendChild(card);
+});
+</script></body></html>

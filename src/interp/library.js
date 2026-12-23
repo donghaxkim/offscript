@@ -47,7 +47,7 @@ function indexOfText(vm, key) {
 }
 
 export function readMember(vm, object, key, node) {
-  const o = vm.inside(object, node.object);
+  const o = vm.notMissing(object, node.object, 'something is read from it');
   if (o.k !== 'mixed') return readOne(vm, o, key, node);
   const merged = nameOf(vm, key) === null && mergedArray(vm, o);
   if (merged) return readIndex(vm, merged, merged.items, key, node);
@@ -273,7 +273,7 @@ const canGrow = (vm, array) => !array.isList && array.branch === vm.branches.at(
 const failGrow = (vm, node) => vm.fail(node, 'This changes the length of an array, which must stay fixed.', 'Make the array full-size at the start, and count in a variable how much of it is used.');
 
 export function writeMember(vm, object, key, value, target, node) {
-  vm.each(vm.inside(object, target.object), o => { writeOne(vm, o, key, value, target, node); });
+  vm.each(vm.notMissing(object, target.object, 'something in it is changed'), o => { writeOne(vm, o, key, value, target, node); });
 }
 
 function writeOne(vm, object, key, value, target, node) {
@@ -360,7 +360,7 @@ export function slot(vm, e, prop, name, initial, node) {
   if (!cell) {
     const label = e.id ? `#${e.id}` : `<${e.tag}>`;
     cell = vm.newCell(initial(), { name: `${label} ${name ?? prop}`, at: node.at });
-    Object.assign(cell, { slot: { el: e.key, element: e, prop, name }, born: 0, loadValue: cell.value, lastWrite: 0, written: false });
+    Object.assign(cell, { slot: { el: e.key, element: e, prop, name }, born: 0, loadValue: cell.value, loadedAt: 0, lastWrite: 0, written: false });
     vm.slots.set(id, cell);
     // `className =` must clear this one too, and querySelector('.on') may have to look at it.
     if (prop === 'class' && (vm.wholeClassNames.has(e) || vm.queriedClasses.has(name))) vm.grew = true;
@@ -936,7 +936,7 @@ function mergedArray(vm, value) {
 }
 
 export function callMethod(vm, { object, key }, node, scope, args) {
-  const whole = vm.inside(object, node.callee.object), method = nameOf(vm, key);
+  const whole = vm.notMissing(object, node.callee.object, 'a method of it is called'), method = nameOf(vm, key);
   const merged = whole.k === 'mixed' && ONLY_READS.has(method) && mergedArray(vm, whole);
   if (merged) return arrayMethod(vm, merged, method, args, node, whole);
   return vm.each(whole, o => {

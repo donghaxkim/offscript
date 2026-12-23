@@ -51,7 +51,8 @@ const read = name => readFileSync(new URL(`./wild/${name}.html`, import.meta.url
 test('every app is in one of the two lists', () => assert.deepEqual([...Object.keys(WORKS), ...Object.keys(REFUSED)].sort(), files));
 
 /** The refused apps, changed as the messages say. This checks that the hints lead somewhere. */
-const HINTED = { '01-todo': {}, '08-star-rating': {}, '11-hangman': {}, '13-pomodoro': { warns: [EARLY] }, '16-seat-picker': {}, '20-connect-four': {} };
+const HINTED = { '01-todo': {}, '08-star-rating': {}, '11-hangman': {}, '13-pomodoro': { warns: [EARLY] }, '16-seat-picker': {}, '20-connect-four': {},
+  'second-03-memory': { warns: [/`first` can be null/, /`second` can be null/, EARLY] } };
 const all = [...Object.entries(WORKS), ...Object.entries(HINTED).map(([name, x]) => [`hinted/${name}`, x]), ...Object.entries(SECOND).map(([name, x]) => [`second/${name}`, x])];
 
 for (const [name, { hides = '', warns = [] }] of all) test(`${name} compiles, and 200 random events give the same`, () => {

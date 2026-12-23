@@ -214,6 +214,20 @@ export class Interpreter extends Machine {
       default: return this.one;
     }
   }
+  /**
+   * 0/1: is this expression true? For a || b this asks a and b separately. Going through the value of a || b, which
+   * can be a, would give the same answer in a longer formula that proves less.
+   */
+  condition(node, scope) {
+    if (node.type === 'UnaryExpression' && node.operator === '!') return this.not(this.condition(node.argument, scope));
+    if (node.type !== 'LogicalExpression' || node.operator === '??') return this.truthy(this.evaluate(node, scope), node);
+    const isAnd = node.operator === '&&', left = this.condition(node.left, scope), d = this.decide(left);
+    if (d !== undefined) return d === (isAnd ? 1 : 0) ? this.condition(node.right, scope) : isAnd ? this.zero : this.one;
+    this.enter(isAnd ? left : this.not(left));
+    const right = this.condition(node.right, scope);
+    this.leave();
+    return isAnd ? this.and(left, right) : this.or(left, right);
+  }
   textIsNotEmpty(t) {
     switch (t.t) {
       case 'lit': return t.s ? this.one : this.zero;
@@ -240,6 +254,24 @@ export class Interpreter extends Machine {
     if (!outside) return v;
     this.checkInside(outside, node, what);
     const rest = v.alternatives.filter(x => x !== outside).map(x => (x.certain && v.alternatives.length === 2 ? { ...x, value: x.certain } : x));
+    return rest.length === 1 ? rest[0].value : mixed(rest);
+  }
+
+  /**
+   * For x.name when x can be null or undefined: JavaScript stops there with an error. The page cannot stop, so this is
+   * a warning, unless the compiler can prove that it never happens. The rest goes on with the other possible values.
+   */
+  notMissing(value, node, what) {
+    const v = this.inside(value, node), isGone = x => x.value.k === 'null' || x.value.k === 'undef';
+    if (v.k !== 'mixed' || !v.alternatives.some(isGone) || v.alternatives.every(isGone)) return v;
+    for (const x of v.alternatives.filter(isGone)) {
+      this.checks.push({
+        path: this.path(), bad: x.when, node, inputs: new Map(this.rangeOfInput),
+        message: `\`${this.code(node)}\` can be ${describe(x.value)} here, and ${what}. JavaScript would then stop with an error; the compiled page goes on.`,
+        hint: `Check it first: if (${this.code(node)}) ...`,
+      });
+    }
+    const rest = v.alternatives.filter(x => !isGone(x));
     return rest.length === 1 ? rest[0].value : mixed(rest);
   }
 
@@ -433,7 +465,7 @@ export class Interpreter extends Machine {
       case 'FunctionDeclaration': case 'EmptyStatement': return;
       case 'BlockStatement': { const inner = new Scope(scope); this.hoist(node.body, inner); this.runBlock(node.body, inner); return; }
       case 'IfStatement': {
-        const condition = this.truthy(this.evaluate(node.test, scope), node.test);
+        const condition = this.condition(node.test, scope);
         const d = this.decide(condition);
         if (d === 1) this.run(node.consequent, scope);
         else if (d === 0) { if (node.alternate) this.run(node.alternate, scope); }
@@ -460,8 +492,8 @@ export class Interpreter extends Machine {
       case 'SwitchStatement': this.runSwitch(node, scope); return;
       case 'ForInStatement': this.runForIn(node, scope); return;
       case 'ForStatement': this.runFor(node, scope); return;
-      case 'WhileStatement': this.runLoop(node, scope, { test: () => this.evaluate(node.test, scope) }); return;
-      case 'DoWhileStatement': this.runLoop(node, scope, { test: () => this.evaluate(node.test, scope), testFirst: false }); return;
+      case 'WhileStatement': this.runLoop(node, scope, { test: () => bool(this.condition(node.test, scope)) }); return;
+      case 'DoWhileStatement': this.runLoop(node, scope, { test: () => bool(this.condition(node.test, scope)), testFirst: false }); return;
       case 'ForOfStatement': this.runForOf(node, scope); return;
       default: {
         const [message, hint] = UNSUPPORTED_STATEMENTS[node.type] ?? [`\`${this.code(node)}\` is not supported.`, 'Use if, for and functions.'];
@@ -566,7 +598,7 @@ export class Interpreter extends Machine {
     };
     copy();
     this.runLoop(node, scope, {
-      test: node.test && (() => this.evaluate(node.test, current)),
+      test: node.test && (() => bool(this.condition(node.test, current))),
       body: () => this.run(node.body, current),
       update: () => { copy(); if (node.update) this.evaluate(node.update, current); },
     });
@@ -779,7 +811,7 @@ export class Interpreter extends Machine {
       }
       case 'LogicalExpression': return this.logical(node.operator, this.evaluate(node.left, scope), () => this.evaluate(node.right, scope), node.left);
       case 'ConditionalExpression': {
-        const condition = this.truthy(this.evaluate(node.test, scope), node.test);
+        const condition = this.condition(node.test, scope);
         const d = this.decide(condition);
         if (d !== undefined) return this.evaluate(d ? node.consequent : node.alternate, scope);
         return this.fork(condition, () => this.evaluate(node.consequent, scope), () => this.evaluate(node.alternate, scope));
@@ -862,9 +894,9 @@ export class Interpreter extends Machine {
         return this.string(kind[v.k]);
       });
     }
+    if (node.operator === '!') return bool(this.condition(node, scope));
     const value = this.evaluate(node.argument, scope);
     switch (node.operator) {
-      case '!': return bool(this.not(this.truthy(value, node.argument)));
       case '-': return num(this.graph.op('-', this.zero, this.coerce(value, node.argument)));
       case '+': return this.parseNumber(value, node.argument);
       case 'void': return UNDEFINED;
