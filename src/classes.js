@@ -20,16 +20,17 @@ const TAKES_SELECTORS = new Set(['is', 'where', 'has', 'not', 'matches', '-webki
  * @param {string} css
  * @param {{ classVars: { el:string, name:string, cssVar:string }[],
  *   stateVars?: { el:string, prop:'disabled'|'hidden', cssVar:string }[],   // for :disabled, :enabled, [hidden]
- *   wrapper?: string, body?: { id?:string, classes?:string[] }, position?: (offset:number) => { line:number, column:number } }} options
+ *   wrapper?: string, key?: string, body?: { id?:string, classes?:string[] }, position?: (offset:number) => { line:number, column:number } }} options
  */
 export function rewriteCss(css, options) {
   return new Rewriter(css, options).run();
 }
 
 class Rewriter {
-  constructor(css, { classVars = [], stateVars = [], wrapper = 'o-a', body = {}, position }) {
+  constructor(css, { classVars = [], stateVars = [], wrapper = 'o-a', key = 'data-k', body = {}, position }) {
     this.css = css;
     this.wrapper = wrapper;
+    this.key = key;
     this.body = body;
     this.position = position ?? (offset => {
       const before = css.slice(0, offset).split('\n');
@@ -340,7 +341,7 @@ class Rewriter {
     const out = steps.map(step => {
       const chosen = choice.get(step);
       const parts = step.parts.map(p => {
-        if (chosen?.el && p.atom && this.switches.get(p.atom)?.has(chosen.el)) return raw(`[data-k~=${chosen.el}]`);
+        if (chosen?.el && p.atom && this.switches.get(p.atom)?.has(chosen.el)) return raw(`[${this.key}~=${chosen.el}]`);
         if (!p.list || p.name === 'not') return p;
         return { ...p, list: p.list.map(s => this.apply(s, choice)) };
       });
@@ -348,10 +349,10 @@ class Rewriter {
       const at = parts.findIndex(p => p.type === 'element');
       const add = part => { edited = true; parts.splice(at < 0 ? parts.length : at, 0, part); };
       // :where() counts for nothing, so these do not change which rule wins.
-      if (refused.length && chosen.el) add(raw(`:where([data-k~=${chosen.el}])`));
+      if (refused.length && chosen.el) add(raw(`:where([${this.key}~=${chosen.el}])`));
       else if (refused.length) {
         const all = [...new Set(refused.flatMap(a => [...this.switches.get(a.atom).keys()]))];
-        add(raw(`:not(:where(${all.map(el => `[data-k~=${el}]`)}))`));
+        add(raw(`:not(:where(${all.map(el => `[${this.key}~=${el}]`)}))`));
       }
       return { ...step, parts };
     });

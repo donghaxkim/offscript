@@ -389,8 +389,10 @@ const DISABLED_CONTROL = 'opacity:.5;pointer-events:none;interactivity:inert';
  * @param model AppModel, see docs/CONTRACT.md
  * @param options.fallback add the notice for browsers where the memory does not work
  * @param options.prefix   put before every variable name, for pages that already use names such as --s1
+ * @param options.key      the attribute that marks elements, for pages that already use data-k
+ * @param options.track    'disabled' and/or 'hidden': also return a variable for each of these, in stateVars
  */
-export function emit(model, { fallback = true, prefix = '' } = {}) {
+export function emit(model, { fallback = true, prefix = '', key = 'data-k', track = [] } = {}) {
   const e = new Emitter(model, { prefix }), { v } = e;
   const stateNode = new Map(e.nodes.filter(n => n.op === 'state').map(n => [n.value, n]));
 
@@ -407,7 +409,7 @@ export function emit(model, { fallback = true, prefix = '' } = {}) {
   const slots = model.slots.map(slot => {
     if (slot.prop === 'text') { const text = e.plan(slot.text); e.needText(text); return { ...slot, text }; }
     const node = e.real.get(slot.node);
-    if (!isConst(node)) slot.prop === 'class' ? e.needStored(node) : e.needCond(node);
+    if (!isConst(node)) slot.prop === 'class' || track.includes(slot.prop) ? e.needStored(node) : e.needCond(node);
     return { ...slot, node };
   });
   e.count();
@@ -415,7 +417,7 @@ export function emit(model, { fallback = true, prefix = '' } = {}) {
 
   // ---- state
   const inputs = new Map(e.nodes.filter(n => n.op === 'input').map(n => [n.value, n]));
-  const run = runtime(model, { v, fallback, halves,
+  const run = runtime(model, { v, fallback, halves, key,
     isBig: name => inputs.has(name) && e.isWhole(inputs.get(name)) && !e.isSmall(inputs.get(name)),
     isWhole: name => !inputs.has(name) || e.isWhole(inputs.get(name)) });
   const numbers = [...run.numbers], captured = [...run.captured], reads = [], writes = [], layout = [];
@@ -441,21 +443,23 @@ export function emit(model, { fallback = true, prefix = '' } = {}) {
   }
 
   // ---- page
-  const classVars = [], layered = [], shown = [], fixed = new Map();
+  const classVars = [], propVars = [], layered = [], shown = [], fixed = new Map();
+  /** The variable that holds a 0/1 node, for rules in the page's CSS. */
+  const variable = node => {
+    if (!isConst(node)) return e.value(node).name;
+    if (!fixed.has(node.value)) { fixed.set(node.value, v(`k${node.value}`)); numbers.push(v(`k${node.value}`)); reads.push(`${v(`k${node.value}`)}:${node.value}`); }
+    return fixed.get(node.value);
+  };
   for (const slot of slots) {
-    const at = element(slot.el), { node } = slot;
+    const at = element(slot.el, key), { node } = slot;
     if (slot.prop === 'text') {
       const counters = new Map(), content = e.content(slot.text, counters);
       const resets = [...counters].map(([n, name]) => `${name} ${alone(e.value(n))}`).join(' ');
       shown.push(`${textOf(slot.el)}{${resets ? `counter-reset:${resets};` : ''}content:${content}}`);
     } else if (slot.prop === 'class') {
-      let cssVar;
-      if (isConst(node)) {
-        if (!fixed.has(node.value)) { fixed.set(node.value, v(`k${node.value}`)); numbers.push(v(`k${node.value}`)); reads.push(`${v(`k${node.value}`)}:${node.value}`); }
-        cssVar = fixed.get(node.value);
-      } else cssVar = e.value(node).name;
-      classVars.push({ el: slot.el, name: slot.name, cssVar });
+      classVars.push({ el: slot.el, name: slot.name, cssVar: variable(node) });
     } else {
+      if (track.includes(slot.prop)) propVars.push({ el: slot.el, prop: slot.prop, cssVar: variable(node) });
       const control = model.controls.some(c => c.el === slot.el);
       const rule = `${at}{${slot.prop === 'hidden' ? 'display:none' : control ? DISABLED_CONTROL : DISABLED}}`;
       if (isConst(node)) { if (node.value) layered.push(rule); } else layered.push(`@container ${e.cond(node).text}{${rule}}`);
@@ -484,7 +488,7 @@ export function emit(model, { fallback = true, prefix = '' } = {}) {
     ...shown,
   ].join('\n');
   return {
-    css, open: run.open, close: run.close, classVars, buttonAttrs: run.buttonAttrs,
+    css, open: run.open, close: run.close, wrapper: run.wrapper, classVars, stateVars: propVars, buttonAttrs: run.buttonAttrs,
     stats: { stateVars, temporaries, longestChain: e.longest },
     layout,                                 // where each state lives: value = high * base + low, or the one variable
   };

@@ -328,7 +328,7 @@ export function checkEvent(vm, e, event, node) {
     if (e.tag !== 'button') vm.fail(node, isControl(e) ? 'Clicks on checkboxes, radio buttons and lists are not supported.' : `Clicks on <${e.tag}> are not supported.`, isControl(e) ? "Use 'change'." : EVENT_HINTS.click);
     for (const a of ['popovertarget', 'commandfor']) if (e.attrs.has(a)) vm.fail(e.offset, `A button with ${a} cannot also have a click handler.`, 'Use two buttons.');
     const type = (e.attrs.get('type') ?? '').toLowerCase();
-    if (type !== 'button' && isInForm(e)) vm.fail(e.offset, 'This button submits its form, which loads a new page.', 'Add type="button" to the button.');
+    if (type !== 'button' && (isInForm(e) || e.attrs.has('form'))) vm.fail(e.offset, 'This button submits its form, which loads a new page.', 'Add type="button" to the button.');
   } else if (event === 'change') {
     if (!isControl(e)) vm.fail(node, `Changes of <${e.tag}> are not supported.`, EVENT_HINTS.change);
   } else {

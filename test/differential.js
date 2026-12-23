@@ -205,7 +205,8 @@ function diffViews(a, b, pairs, { geometry, tolerance }) {
       const xOff = x.disabledAttr;
       const yOff = y.disabledAttr || y.style?.interactivity === 'inert' ||
         (y.style?.['pointer-events'] === 'none' && (xOff || x.style?.['pointer-events'] !== 'none'));
-      if (xOff !== yOff) add(p, 'disabled', xOff, yOff);
+      // A control inside something hidden has no computed style, and nobody can use it. It is compared once it shows.
+      if (x.shown && xOff !== yOff) add(p, 'disabled', xOff, yOff);
       if (x.checked !== y.checked) add(p, 'checked', x.checked, y.checked);
       if (x.selected !== y.selected) add(p, 'selected option', x.selected, y.selected);
     }
@@ -381,9 +382,10 @@ export async function runDifferential(o) {
           tick += at;
           hist = hist.slice(at);
           // ticks that change nothing on screen still move time forward
-          while (hist.length === 1 && tick < due()) {
-            await advance();
-            if (!differ(hist[1], b).length) { hist.shift(); tick++; }
+          while (tick < due()) {
+            if (hist.length === 1) await advance();
+            if (differ(hist[1], b).length) break;
+            hist.shift(); tick++;
           }
           return true;
         }

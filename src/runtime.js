@@ -5,6 +5,7 @@
 //   o-f   compares neighbours to learn how many frames ago something changed, and picks a phase
 //   o-g, o-h  delay that by one more frame, so there is always an idle frame between two phases
 //   o-a   the app: state, formulas, and two paused animations used as memory
+//   o-b   the page's own content, apart from the notice, so that :first-child and gaps are not disturbed
 //
 // In phase 1 the animation `cap` runs for a moment and copies every next value (--n) into --m.
 // In phase 2 `hold` runs and copies --m into --h, which the state (--s) reads. Because the two never run
@@ -24,8 +25,12 @@ const BOOT_DELAY = 50, NOTICE_DELAY = 2500; // milliseconds
 const NOTICE = 'This page works without JavaScript by keeping its memory in CSS. ' +
   'This browser cannot do that yet, so the buttons will not work here. Please open it in a recent version of Chrome or Edge.';
 
+// What text takes over from the element around it.
+const LOOK = ['color', 'font', 'letter-spacing', 'word-spacing', 'text-align', 'text-indent', 'text-shadow', 'text-transform',
+  'white-space', 'word-break', 'overflow-wrap', 'visibility', 'cursor', 'direction', 'list-style'];
+
 const attr = s => `"${String(s).replace(/["\\]/g, '\\$&').replace(/</g, '\\3c ')}"`;
-export const element = el => `[data-k~=${attr(el)}]`;
+export const element = (el, key = 'data-k') => `[${key}~=${attr(el)}]`;
 export const textOf = el => `o-t[data-t=${attr(el)}]::after`;
 
 /**
@@ -33,8 +38,9 @@ export const textOf = el => `o-t[data-t=${attr(el)}]::after`;
  * @param v      name => CSS variable name, such as 'p1' => '--p1'
  * @param isBig, isWhole   input name => whether its value needs two variables, or is never a fraction
  * @param halves whole number => [high, low]
+ * @param key    the attribute that marks elements
  */
-export function runtime(model, { v, fallback, isBig, isWhole, halves }) {
+export function runtime(model, { v, fallback, isBig, isWhole, halves, key }) {
   const numbers = [], use = name => { numbers.push(v(name)); return v(name); };
   const get = name => `var(${v(name)})`;
 
@@ -70,8 +76,8 @@ export function runtime(model, { v, fallback, isBig, isWhole, halves }) {
   for (const c of model.controls) {
     const name = use(`c${c.id}`);
     if (c.kind === 'select') {
-      for (let i = 1; i < c.optionCount; i++) root += `o-k:has(${element(c.el)}>option:nth-of-type(${i + 1}):checked){${name}:${i}}\n`;
-    } else root += `o-k:has(${element(c.el)}:checked){${name}:1}\n`;
+      for (let i = 1; i < c.optionCount; i++) root += `o-k:has(${element(c.el, key)}>option:nth-of-type(${i + 1}):checked){${name}:${i}}\n`;
+    } else root += `o-k:has(${element(c.el, key)}:checked){${name}:1}\n`;
     buttonAttrs.set(c.el, 'autocomplete="off"');   // a reload must not bring back an old choice
   }
   const animations = [];
@@ -131,21 +137,23 @@ export function runtime(model, { v, fallback, isBig, isWhole, halves }) {
   const tags = ['o-k', ...phases.tags, 'o-a'];
   const switches = signals.filter(s => s.kind === 'click').map(s => `<o-p popover="manual" id="${s.id}"></o-p>`).join('');
   const notice = fallback ? `<o-n>${NOTICE}</o-n>` : '';
-  const layer = `${tags.join()},o-t{display:contents!important}
+  const wrapper = fallback ? 'o-b' : 'o-a';
+  // A rule such as `* { color: gray }` also finds our elements. Text must look as if they were not there.
+  const layer = `${tags.join()},o-b,o-t{display:contents!important;${LOOK.map(p => `${p}:inherit!important`).join(';')}}
 o-p{display:none!important}
 o-k{animation:${animations.join() || 'none'}!important}
 ${phases.transitions}
 o-a{animation:offscript-cap 1ms infinite,offscript-hold 1ms infinite!important;animation-play-state:paused,paused!important}
 @container style(${v('o-ph')}:1){o-a{animation-play-state:running,paused!important}}
 @container style(${v('o-ph')}:2){o-a{animation-play-state:paused,running!important}}
-${fallback ? `o-n{display:block;box-sizing:border-box;height:0;overflow:hidden;visibility:hidden;font:16px/1.5 system-ui,sans-serif;animation:offscript-notice 1ms ${NOTICE_DELAY}ms forwards!important}
+${fallback ? `o-n{display:block;position:fixed;z-index:2147483647;inset:auto 0 0;margin:0;box-sizing:border-box;height:0;overflow:hidden;visibility:hidden;font:16px/1.5 system-ui,sans-serif;animation:offscript-notice 1ms ${NOTICE_DELAY}ms forwards!important}
 @container style(${v('q1')}:1){o-n{display:none!important}}` : ''}`;
   const css = `${root}${phases.css}${fallback ? '@keyframes offscript-notice{to{height:auto;visibility:visible;padding:12px 16px;background:#fff6d6;color:#222}}\n' : ''}`;
   return {
-    numbers, local: phases.local, layer, css, buttonAttrs, captured,
+    numbers, local: phases.local, layer, css, buttonAttrs, captured, wrapper,
     before: [...q, ...event], after: queue,
-    open: `<${tags[0]}>${switches}${tags.slice(1).map(t => `<${t}>`).join('')}${notice}`,
-    close: tags.toReversed().map(t => `</${t}>`).join(''),
+    open: `<${tags[0]}>${switches}${tags.slice(1).map(t => `<${t}>`).join('')}${notice}${fallback ? '<o-b>' : ''}`,
+    close: (fallback ? '</o-b>' : '') + tags.toReversed().map(t => `</${t}>`).join(''),
   };
 }
 

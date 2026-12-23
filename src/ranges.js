@@ -12,8 +12,9 @@
 const NEVER = null;                         // the range of code that cannot run
 const FULL = { min: -Infinity, max: Infinity, isInt: false };
 const BUDGET = 100;                        // expressions looked at again per branch
+const FACTS = 250;                          // facts worked out per expression, or shared conditions double at every level
 const DEEP = 6;                             // conditions held in mind at once
-const EXACT_ROUNDS = 3, FINE_ROUNDS = 6, MAX_ROUNDS = 24, POLISH_ROUNDS = 2;
+const EXACT_ROUNDS = 3, FINE_ROUNDS = 6, MAX_ROUNDS = 20, POLISH_ROUNDS = 2;
 const SAFE = 1e12;                          // above this, whole-number reasoning about division is not trusted
 
 const range = (min, max, isInt) => ({ min, max, isInt });
@@ -107,6 +108,7 @@ class Analysis {
     this.inputNodes = this.nodes.filter(n => n.op === 'input');
     this.base = new Map();
     this.budget = 0;
+    this.inChoice = false;
     this.#inputs();
     // A one-word summary of the leaves below each node. Different leaves may share a bit; that only costs time.
     this.mask = new Map();
@@ -196,7 +198,7 @@ class Analysis {
   #learn(k, n, v, depth) {
     const now = this.#see(k, n);
     if (!now || now.min > v || now.max < v) return false;
-    if (n.op === 'const') return true;
+    if (n.op === 'const' || this.facts-- <= 0) return true;     // knowing less is never wrong
     this.#note(k, n, truth(v));
     if (depth > 12) return true;
     const [a, b] = n.args;
@@ -215,11 +217,15 @@ class Analysis {
   }
 
   #learnChoice(k, n, v, depth) {
-    const [c, a, b] = n.args, budget = this.budget;
+    const [c, a, b] = n.args, budget = this.budget, allowed = Math.min(12, budget);
     // value(), not #see(): "direction is 2..3 and not 2" also settles the test `direction == 3`.
-    this.budget = 12;
+    // This can come back here for another choice. There the work must count, or it doubles at every level.
+    const inner = this.inChoice;
+    this.inChoice = true;
+    this.budget = allowed;
     const when = this.value(c, k), x = this.value(a, k), y = this.value(b, k);
-    this.budget = budget - 1;
+    this.inChoice = inner;
+    this.budget = budget - 1 - (inner ? allowed - this.budget : 0);
     if (!when || !x || !y) return false;
     const can = r => r.min <= v && r.max >= v;
     const yes = when.max === 1 && can(x), no = when.min === 0 && can(y);
@@ -323,6 +329,7 @@ class Analysis {
       else {
         const plain = transfer(n.op, ...n.args.map(x => this.base.get(x)));
         this.budget = BUDGET;
+        this.facts = FACTS;
         r = n.op === 'sel' || n.args.some(x => x.op === 'sel') ? meet(this.#compute(n.op, n.args, nothing), plain) ?? plain : plain;
       }
       if (Number.isNaN(r.min) || Number.isNaN(r.max)) r = { ...FULL, isInt: r.isInt };
