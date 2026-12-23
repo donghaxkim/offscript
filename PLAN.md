@@ -10,7 +10,7 @@
 
 **Status, 23 December 2026: built.** Everything in Part 2 is done. Part 3 is next and belongs to the owner. What changed from this plan:
 - The cut features came back (objects, `toFixed`, `switch`, `className`, `style`, timers you can stop) after a check found that only 1 of 8 ordinary apps compiled. Clicks on any element were added. Current state: `docs/SUPPORTED.md`.
-- Of 20 ordinary apps written before looking at the limits, 15 compile unchanged, 2 more after following the message, and 3 can never work.
+- Of 20 ordinary apps written before looking at the limits, 15 compile unchanged, 2 more after following the message, and 3 can never work. The compiler was improved on those same apps, so expect less from an app nobody has seen.
 - Snake passes: no wrong state and no lost ticks at 4x slowdown. At 8x it loses ticks.
 
 ---

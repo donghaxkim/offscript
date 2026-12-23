@@ -105,7 +105,7 @@ Drafts. Change the words until they sound like you. Each one is true as written 
 
 **Reply 5**
 
-> Paste your own small app and see if it survives. It may not: of 20 ordinary small apps, 15 compile as they are, 2 need a change that the message explains, and 3 can never work. [link to the playground]
+> Paste your own small app and see if it survives. It may not: of 20 ordinary small apps, 15 compile as they are, 2 need a change that the message explains, and 3 can never work. It was tuned on those 20, so expect less from yours. [link to the playground]
 
 **The quiet post for Gate 2** (clip, no link)
 
