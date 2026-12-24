@@ -141,7 +141,7 @@ Libraries: [acorn](https://github.com/acornjs/acorn) reads the JavaScript and [p
 
 ## Who made this
 
-offscript was built by AI agents (Claude) under a person's direction. The person had the idea and made the decisions about what to build. The agents did the research, wrote the code, the tests and this text, and reviewed each other.
+Built with AI coding agents. The idea and the decisions are mine.
 
 ## Licence
 
